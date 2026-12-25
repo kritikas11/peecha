@@ -16,29 +16,109 @@ class Promise:
     quote: str  # the company's exact words
     says_paid: bool  # the company claims the money was already credited
     to_check: list[str] = field(default_factory=list)  # what the user must confirm or fill in
+    due_sure: bool = True  # False if the date does not match the words in the message
+
+
+@dataclass(frozen=True)
+class Case:
+    id: int
+    state: str
+    company: str
+    amount: Decimal | None
+    message_date: date
+    due: date | None  # the date the COMPANY promised; follow-ups quote it
+    quote: str
+    check_on: date | None  # when Peecha looks at the case next
+
+
+@dataclass(frozen=True)
+class Event:
+    day: date
+    kind: str
+    note: str
+
+
+def _day(text: str | None) -> date | None:
+    return date.fromisoformat(text) if text else None
 
 
 class CaseStore:
+    """Cases, plus a history of everything that happened to them (the agent's memory)."""
+
     def __init__(self, path: Path):
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(path)) as db, db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS cases (id INTEGER PRIMARY KEY, kind TEXT, state TEXT, company TEXT,"
-                " amount TEXT, message_date TEXT, due TEXT, quote TEXT, says_paid INTEGER)"
+                " amount TEXT, message_date TEXT, due TEXT, quote TEXT, says_paid INTEGER, check_on TEXT)"
+            )
+            if "check_on" not in [row[1] for row in db.execute("PRAGMA table_info(cases)")]:
+                # Databases made on Day 1 do not have this column yet.
+                db.execute("ALTER TABLE cases ADD COLUMN check_on TEXT")
+                db.execute("UPDATE cases SET check_on = due")
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, case_id INTEGER, day TEXT,"
+                " kind TEXT, note TEXT)"
             )
 
     def add_refund(self, promise: Promise, message_date: date) -> int:
+        due = promise.due.isoformat() if promise.due else None
         with closing(sqlite3.connect(self.path)) as db, db:
-            return db.execute(
-                "INSERT INTO cases (kind, state, company, amount, message_date, due, quote, says_paid)"
-                " VALUES ('refund', 'watching', ?, ?, ?, ?, ?, ?)",
+            case_id = db.execute(
+                "INSERT INTO cases (kind, state, company, amount, message_date, due, quote, says_paid, check_on)"
+                " VALUES ('refund', 'watching', ?, ?, ?, ?, ?, ?, ?)",
                 (
                     promise.company,
                     None if promise.amount is None else str(promise.amount),
                     message_date.isoformat(),
-                    promise.due.isoformat() if promise.due else None,
+                    due,
                     promise.quote,
                     promise.says_paid,
+                    due,
                 ),
             ).lastrowid
+            self._log(db, case_id, message_date, "promise", promise.quote)
+            return case_id
+
+    @staticmethod
+    def _log(db: sqlite3.Connection, case_id: int, day: date, kind: str, note: str) -> None:
+        db.execute(
+            "INSERT INTO events (case_id, day, kind, note) VALUES (?, ?, ?, ?)", (case_id, day.isoformat(), kind, note)
+        )
+
+    def all(self) -> list[Case]:
+        with closing(sqlite3.connect(self.path)) as db:
+            rows = db.execute(
+                "SELECT id, state, company, amount, message_date, due, quote, check_on FROM cases ORDER BY id"
+            ).fetchall()
+        return [
+            Case(r[0], r[1], r[2], None if r[3] is None else Decimal(r[3]), _day(r[4]), _day(r[5]), r[6], _day(r[7]))
+            for r in rows
+        ]
+
+    def get(self, case_id: int) -> Case:
+        for case in self.all():
+            if case.id == case_id:
+                return case
+        raise KeyError(f"There is no case {case_id}.")
+
+    def save(self, case: Case, day: date, kind: str, note: str) -> None:
+        """Save the case and what happened, together or not at all."""
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute(
+                "UPDATE cases SET state = ?, due = ?, quote = ?, check_on = ? WHERE id = ?",
+                (
+                    case.state,
+                    case.due.isoformat() if case.due else None,
+                    case.quote,
+                    case.check_on.isoformat() if case.check_on else None,
+                    case.id,
+                ),
+            )
+            self._log(db, case.id, day, kind, note)
+
+    def history(self, case_id: int) -> list[Event]:
+        with closing(sqlite3.connect(self.path)) as db:
+            rows = db.execute("SELECT day, kind, note FROM events WHERE case_id = ? ORDER BY id", (case_id,)).fetchall()
+        return [Event(date.fromisoformat(day), kind, note) for day, kind, note in rows]

@@ -24,6 +24,8 @@ DAILY_LIMIT = 150.0
 # 105B is at an introductory price until the end of 2026.
 CHAT_MODEL = "sarvam-105b"
 INPUT_PRICE, OUTPUT_PRICE = 10.0, 25.0
+DECISION_MODEL = "sarvam-prism"
+DECISION_PRICE = 4.0  # input only; it writes nothing. Checked 26 Dec 2026.
 GST = 1.18
 
 
@@ -37,6 +39,10 @@ class SarvamProblem(Exception):
 
 def chat_cost(input_tokens: int, output_tokens: int) -> float:
     return (input_tokens * INPUT_PRICE + output_tokens * OUTPUT_PRICE) / 1_000_000 * GST
+
+
+def decision_cost(input_tokens: int) -> float:
+    return input_tokens * DECISION_PRICE / 1_000_000 * GST
 
 
 def read_api_key() -> str:
@@ -128,6 +134,23 @@ class SarvamClient:
             self._sdk = SarvamAI(api_subscription_key=read_api_key(), timeout=90)
         return self._sdk
 
+    def _run(self, call_id: int, call, request: dict):
+        """Make one reserved call. If it fails, record that and explain it simply."""
+        try:
+            # No automatic retries: every attempt must pass the credit check.
+            return call(**request, request_options={"max_retries": 0})
+        except Exception as error:
+            code = getattr(error, "status_code", None)
+            # Sarvam refused it, so nothing ran. Otherwise it may have been charged.
+            refused = code is not None and 400 <= code < 500
+            self.ledger.settle(call_id, f"failed ({code or type(error).__name__})", 0.0 if refused else None)
+            reasons = {
+                402: "Sarvam says the account has no credits left.",
+                403: "Sarvam did not accept the API key. Check it in .env.",
+                429: "Sarvam is busy or we are calling too fast. Try again in a minute.",
+            }
+            raise SarvamProblem(reasons.get(code, f"Sarvam call failed ({code or type(error).__name__}).")) from error
+
     def ask_json(
         self, purpose: str, instructions: str, user_text: MaskedText, schema: dict, max_tokens: int = 4000
     ) -> dict:
@@ -163,20 +186,7 @@ class SarvamClient:
         # A token is at least one byte, so the byte count is a safe upper bound.
         worst = chat_cost(len(as_text.encode()), max_tokens)
         call_id = self.ledger.reserve(purpose, CHAT_MODEL, user_text.text, worst)
-        try:
-            # No automatic retries: every attempt must pass the credit check.
-            response = sdk.chat.completions_v2(**request, request_options={"max_retries": 0})
-        except Exception as error:
-            code = getattr(error, "status_code", None)
-            # Sarvam refused it, so nothing ran. Otherwise it may have been charged.
-            refused = code is not None and 400 <= code < 500
-            self.ledger.settle(call_id, f"failed ({code or type(error).__name__})", 0.0 if refused else None)
-            reasons = {
-                402: "Sarvam says the account has no credits left.",
-                403: "Sarvam did not accept the API key. Check it in .env.",
-                429: "Sarvam is busy or we are calling too fast. Try again in a minute.",
-            }
-            raise SarvamProblem(reasons.get(code, f"Sarvam call failed ({code or type(error).__name__}).")) from error
+        response = self._run(call_id, sdk.chat.completions_v2, request)
 
         usage = response.usage
         cost = chat_cost(usage.prompt_tokens, usage.completion_tokens) if usage else None
@@ -191,3 +201,37 @@ class SarvamClient:
         self.ledger.settle(call_id, "ok", cost)
         self.ledger.save_answer(key, choice.message.content)
         return answer
+
+    def ask_choice(self, purpose: str, question: str, options: dict[str, str], text: MaskedText) -> dict[str, float]:
+        """Ask Sarvam Prism to pick one option. Returns a probability for each.
+
+        `question` and `options` must be our own fixed text, never text from the user.
+        """
+        if not isinstance(text, MaskedText):
+            raise TypeError("Text must go through app.privacy.mask() before it can be sent.")
+
+        request = {
+            "model": DECISION_MODEL,
+            "state": text.text,
+            "questions": {purpose: {"type": "choice", "instructions": question, "criteria": options}},
+        }
+        as_text = json.dumps(request, sort_keys=True, ensure_ascii=False)
+        key = hashlib.sha256(as_text.encode()).hexdigest()
+        if (saved := self.ledger.saved_answer(key)) is not None:
+            return json.loads(saved)
+
+        sdk = self._connect()
+        # Byte count as an upper bound, plus room for the model's own fixed wording.
+        worst = decision_cost(len(as_text.encode()) + 1000)
+        call_id = self.ledger.reserve(purpose, DECISION_MODEL, text.text, worst)
+        response = self._run(call_id, sdk.decisions.create, request)
+
+        cost = decision_cost(response.usage.input_tokens) if response.usage else None
+        answer = (response.answers or {}).get(purpose)
+        probabilities = dict(getattr(answer, "probabilities", None) or {})
+        if set(probabilities) != set(options):
+            self.ledger.settle(call_id, "unusable answer", cost)
+            raise SarvamProblem("Sarvam's answer did not match the options we gave.")
+        self.ledger.settle(call_id, "ok", cost)
+        self.ledger.save_answer(key, json.dumps(probabilities))
+        return probabilities

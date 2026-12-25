@@ -35,6 +35,12 @@ For each refund:
 - waits_for: if the time only starts after something that has NOT happened yet, copy the words that name it,
   such as "once we receive the item". Otherwise ""."""
 
+# Added when reading a reply about a case we already follow.
+REPLY_NOTE = """
+
+This message is a company's reply to a customer who is waiting for a refund.
+Words such as "the money", "the amount" or "it" mean that refund, even if the word "refund" is missing."""
+
 _TEXT = {"type": "string"}
 _FIELDS = {
     "company": _TEXT,
@@ -146,6 +152,7 @@ def check_item(item: dict, message: MaskedText, message_date: date) -> Promise |
     if amount is None:
         to_check.append("How much is the refund?")
 
+    due_sure = True
     says_paid = item["status"] == "paid"
     if says_paid:
         due = message_date
@@ -156,16 +163,17 @@ def check_item(item: dict, message: MaskedText, message_date: date) -> Promise |
     else:
         due, question = work_out_due(item, message_date)
         if question:
+            due_sure = False
             to_check.append(message.restore(question))
 
-    return Promise(company, amount, due, message.restore(item["quote"].strip()), says_paid, to_check)
+    return Promise(company, amount, due, message.restore(item["quote"].strip()), says_paid, to_check, due_sure)
 
 
 def find_promises(
-    text: str, message_date: date, client: SarvamClient, known_names: tuple[str, ...] = ()
+    text: str, message_date: date, client: SarvamClient, known_names: tuple[str, ...] = (), is_reply: bool = False
 ) -> list[Promise]:
     message = mask(text, known_names)
     to_send = MaskedText(f"Message date: {message_date.isoformat()}\n\nMessages:\n{message.text}", message.originals)
-    answer = client.ask_json("find_promises", INSTRUCTIONS, to_send, SCHEMA)
+    answer = client.ask_json("find_promises", INSTRUCTIONS + (REPLY_NOTE if is_reply else ""), to_send, SCHEMA)
     checked = (check_item(item, message, message_date) for item in answer["refunds"])
     return [promise for promise in checked if promise]
