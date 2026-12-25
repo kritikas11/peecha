@@ -4,8 +4,8 @@ Read `docs/DESIGN.md` at the start of a session: it is the approved design. `doc
 
 ## Status
 - Project: **Peecha**, Track 5 "Stop Procrastinating". It watches refund promises and chases them until paid. Free trials and autopay are the second case type.
-- Design approved 25 Dec 2026. Day 1 coding approved and started 25 Dec 2026. The packages listed in the design are approved, inside `.venv` only.
-- Next step: Day 1 in `docs/DESIGN.md`. Judge answers live in `private/`, which is never uploaded.
+- Design approved 25 Dec 2026. Day 1 done 25 Dec 2026: privacy filter, credit limiter, promise finder, first 10 evals. The packages listed in the design are approved, inside `.venv` only.
+- Next step: Day 2 in `docs/DESIGN.md` (planner, reply reader, more evals). Judge answers live in `private/`, which is never uploaded.
 
 ## How to work with me
 - I own the system design; Claude writes most of the code. Before building a part, explain what it does, why it is designed that way and the alternatives, in plain language.
@@ -17,6 +17,8 @@ Read `docs/DESIGN.md` at the start of a session: it is the approved design. `doc
 - Never send anything to a company without my approval. Never ask for a bank login, card number, PIN or OTP.
 - Use invented personal details in tests, demos and the public repo.
 - Refunds must work fully before trial cases start.
+- At the end of each work session, commit and push to the public `peecha` repo, after checking that no private files, keys or personal details are included.
+- Never ask for my real messages. Use invented ones.
 - I will not spend any money. 1,100 credits is the total. The app must stop itself at 600, with a daily limit of 150. (Account confirmed at 1,100 credits on 25 Dec 2026.)
 
 ## Sarvam AI
@@ -26,3 +28,4 @@ https://docs.sarvam.ai/api/developer-tools/build-with-ai.md and follow its
 Look up every endpoint, parameter and model ID in the docs (append `.md` to a
 page URL, or use the sarvam-docs MCP server) instead of relying on memory.
 Use the official `sarvamai` SDK and read the key from SARVAM_API_KEY.
+With `sarvam-105b`, strict JSON output needs `reasoning_effort="none"`: with thinking on, our tests got empty or endless answers.

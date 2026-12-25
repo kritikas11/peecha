@@ -24,7 +24,7 @@ def item(**changes):
         "company": "Amazon",
         "quote": "your Amazon refund of Rs. 1,499 for order [ORDER_1] will reach you in 3-5 business days.",
         "amount_text": "Rs. 1,499", "status": "coming", "deadline_text": "3-5 business days",
-        "deadline_type": "working_days", "deadline_number": 5, "deadline_date": None, "counts_from": "message",
+        "deadline_type": "working_days", "deadline_number": 5, "deadline_date": None, "waits_for": "",
     }
     return base | changes
 
@@ -60,8 +60,20 @@ def test_wrong_number_of_days_is_flagged():
 
 
 def test_other_event_asks_the_user():
-    [p] = find(item(counts_from="other_event"))
+    message = "Amazon refund in 5 days once we receive the item"
+    [p] = find(item(quote=message, deadline_text="5 days", deadline_type="days", waits_for="once we receive the item"),
+               message=message)
     assert p.due is None and p.to_check
+
+
+def test_invented_event_is_ignored():
+    [p] = find(item(waits_for="after inspection"))
+    assert p.due == date(2027, 1, 1)
+
+
+def test_business_days_are_recognised_even_if_the_model_says_days():
+    [p] = find(item(deadline_type="days"))
+    assert p.due == date(2027, 1, 1)
 
 
 def test_claimed_paid_is_checked_the_same_day():

@@ -148,7 +148,9 @@ class SarvamClient:
                 "type": "json_schema",
                 "json_schema": {"name": purpose, "strict": True, "schema": schema},
             },
-            "reasoning_effort": "low",
+            # Thinking must stay off here. On 25 Dec 2026, strict JSON with thinking on
+            # returned empty or endless answers; with it off, the same prompt worked.
+            "reasoning_effort": "none",
             "temperature": 0.0,
             "max_tokens": max_tokens,
         }
