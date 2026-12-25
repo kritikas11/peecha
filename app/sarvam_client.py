@@ -1,0 +1,191 @@
+"""The only file allowed to call Sarvam AI.
+
+Every call: accepts masked text only, reserves its worst-case cost, is refused
+if that would pass a limit, and is logged with exactly what was sent.
+"""
+
+import hashlib
+import json
+import os
+import sqlite3
+from contextlib import closing
+from datetime import datetime
+from pathlib import Path
+
+from app.privacy import MaskedText
+
+ROOT = Path(__file__).resolve().parent.parent
+DB_PATH = ROOT / "data" / "peecha.db"
+
+TOTAL_LIMIT = 600.0  # credits; 1 credit = INR 1. The account holds 1,100.
+DAILY_LIMIT = 150.0
+
+# INR per 1M tokens, from docs.sarvam.ai pricing, checked 25 Dec 2026.
+# 105B is at an introductory price until the end of 2026.
+CHAT_MODEL = "sarvam-105b"
+INPUT_PRICE, OUTPUT_PRICE = 10.0, 25.0
+GST = 1.18
+
+
+class CreditLimitReached(Exception):
+    """Our own limit, reached before Sarvam's."""
+
+
+class SarvamProblem(Exception):
+    """A call failed. The message is safe to show to the user."""
+
+
+def chat_cost(input_tokens: int, output_tokens: int) -> float:
+    return (input_tokens * INPUT_PRICE + output_tokens * OUTPUT_PRICE) / 1_000_000 * GST
+
+
+def read_api_key() -> str:
+    key = os.environ.get("SARVAM_API_KEY", "")
+    env_file = ROOT / ".env"
+    if not key and env_file.exists():
+        for line in env_file.read_text(encoding="utf-8-sig").splitlines():
+            name, _, value = line.partition("=")
+            if name.strip() == "SARVAM_API_KEY":
+                key = value.strip().strip("\"'")
+    if not key:
+        raise SarvamProblem("No API key found. Copy .env.example to .env and add your key there.")
+    return key
+
+
+class Ledger:
+    """Cost log, limits, saved answers, and the record of what left the laptop."""
+
+    def __init__(self, path: Path = DB_PATH, total: float = TOTAL_LIMIT, daily: float = DAILY_LIMIT):
+        self.path, self.total, self.daily = path, total, daily
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(self._open()) as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS calls (id INTEGER PRIMARY KEY, day TEXT, time TEXT,"
+                " purpose TEXT, model TEXT, sent TEXT, cost REAL, status TEXT)"
+            )
+            db.execute("CREATE TABLE IF NOT EXISTS answers (key TEXT PRIMARY KEY, answer TEXT)")
+
+    def _open(self) -> sqlite3.Connection:
+        # isolation_level=None: each statement saves at once unless we BEGIN.
+        return sqlite3.connect(self.path, isolation_level=None, timeout=10)
+
+    @staticmethod
+    def _spent(db: sqlite3.Connection, day: str) -> tuple[float, float]:
+        return db.execute(
+            "SELECT COALESCE(SUM(cost), 0), COALESCE(SUM(CASE WHEN day = ? THEN cost END), 0) FROM calls",
+            (day,),
+        ).fetchone()
+
+    def spent(self) -> tuple[float, float]:
+        """(total, today)"""
+        with closing(self._open()) as db:
+            return self._spent(db, datetime.now().date().isoformat())
+
+    def reserve(self, purpose: str, model: str, sent: str, worst_cost: float) -> int:
+        now = datetime.now()
+        day = now.date().isoformat()
+        with closing(self._open()) as db:
+            db.execute("BEGIN IMMEDIATE")  # two calls cannot both take the last credits
+            total, today = self._spent(db, day)
+            for name, used, limit in (("total", total, self.total), ("daily", today, self.daily)):
+                if used + worst_cost > limit:
+                    db.execute("ROLLBACK")
+                    raise CreditLimitReached(
+                        f"Stopped before spending: the {name} limit is {limit:g} credits, {used:.2f} are used, "
+                        f"and this call could cost up to {worst_cost:.2f}."
+                    )
+            row = db.execute(
+                "INSERT INTO calls (day, time, purpose, model, sent, cost, status) VALUES (?,?,?,?,?,?,?)",
+                (day, now.isoformat(timespec="seconds"), purpose, model, sent, worst_cost, "reserved"),
+            ).lastrowid
+            db.execute("COMMIT")
+            return row
+
+    def settle(self, call_id: int, status: str, cost: float | None = None) -> None:
+        """Record the real cost. With cost=None the worst case stays counted."""
+        with closing(self._open()) as db:
+            db.execute("UPDATE calls SET status = ?, cost = COALESCE(?, cost) WHERE id = ?", (status, cost, call_id))
+
+    def saved_answer(self, key: str) -> str | None:
+        with closing(self._open()) as db:
+            row = db.execute("SELECT answer FROM answers WHERE key = ?", (key,)).fetchone()
+            return row[0] if row else None
+
+    def save_answer(self, key: str, answer: str) -> None:
+        with closing(self._open()) as db:
+            db.execute("INSERT OR REPLACE INTO answers VALUES (?, ?)", (key, answer))
+
+
+class SarvamClient:
+    def __init__(self, ledger: Ledger | None = None, sdk=None):
+        self.ledger = ledger or Ledger()
+        self._sdk = sdk  # tests pass a fake here, so they never spend credits
+
+    def _connect(self):
+        if self._sdk is None:
+            from sarvamai import SarvamAI
+
+            self._sdk = SarvamAI(api_subscription_key=read_api_key(), timeout=90)
+        return self._sdk
+
+    def ask_json(
+        self, purpose: str, instructions: str, user_text: MaskedText, schema: dict, max_tokens: int = 4000
+    ) -> dict:
+        """Ask Sarvam 105B for an answer in a fixed JSON format.
+
+        `instructions` must be our own fixed text, never text from the user.
+        """
+        if not isinstance(user_text, MaskedText):
+            raise TypeError("Text must go through app.privacy.mask() before it can be sent.")
+
+        request = {
+            "model": CHAT_MODEL,
+            "messages": [
+                {"role": "system", "content": instructions},
+                {"role": "user", "content": user_text.text},
+            ],
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {"name": purpose, "strict": True, "schema": schema},
+            },
+            "reasoning_effort": "low",
+            "temperature": 0.0,
+            "max_tokens": max_tokens,
+        }
+        as_text = json.dumps(request, sort_keys=True, ensure_ascii=False)
+        key = hashlib.sha256(as_text.encode()).hexdigest()
+        if (saved := self.ledger.saved_answer(key)) is not None:
+            return json.loads(saved)
+
+        sdk = self._connect()
+        # A token is at least one byte, so the byte count is a safe upper bound.
+        worst = chat_cost(len(as_text.encode()), max_tokens)
+        call_id = self.ledger.reserve(purpose, CHAT_MODEL, user_text.text, worst)
+        try:
+            # No automatic retries: every attempt must pass the credit check.
+            response = sdk.chat.completions_v2(**request, request_options={"max_retries": 0})
+        except Exception as error:
+            code = getattr(error, "status_code", None)
+            # Sarvam refused it, so nothing ran. Otherwise it may have been charged.
+            refused = code is not None and 400 <= code < 500
+            self.ledger.settle(call_id, f"failed ({code or type(error).__name__})", 0.0 if refused else None)
+            reasons = {
+                402: "Sarvam says the account has no credits left.",
+                403: "Sarvam did not accept the API key. Check it in .env.",
+                429: "Sarvam is busy or we are calling too fast. Try again in a minute.",
+            }
+            raise SarvamProblem(reasons.get(code, f"Sarvam call failed ({code or type(error).__name__}).")) from error
+
+        usage = response.usage
+        cost = chat_cost(usage.prompt_tokens, usage.completion_tokens) if usage else None
+        choice = response.choices[0]
+        try:
+            if choice.finish_reason != "stop":
+                raise ValueError(choice.finish_reason)
+            answer = json.loads(choice.message.content)
+        except (TypeError, ValueError) as error:
+            self.ledger.settle(call_id, "unusable answer", cost)
+            raise SarvamProblem("Sarvam's answer was cut off or was not valid JSON.") from error
+        self.ledger.settle(call_id, "ok", cost)
+        self.ledger.save_answer(key, choice.message.content)
+        return answer
