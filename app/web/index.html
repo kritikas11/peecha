@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Peecha</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <div>
+    <h1>Peecha</h1>
+    <p class="tagline">It remembers what you forget.</p>
+  </div>
+  <p id="date" class="date"></p>
+</header>
+
+<section id="demo" class="demo" hidden aria-label="Demo controls">
+  <p><strong>Demo.</strong> Pretend days, pretend companies. Nothing is sent to anyone real.</p>
+  <div class="row">
+    <button id="skip-one">Skip 1 day</button>
+    <button id="skip-next" class="strong">Skip until Peecha needs me</button>
+  </div>
+</section>
+
+<p id="notice" class="notice" role="status" hidden></p>
+
+<main>
+  <section id="needs" hidden>
+    <h2>Needs one tap from you</h2>
+    <div id="needs-list"></div>
+  </section>
+
+  <section class="paste">
+    <h2>Paste your messages</h2>
+    <p class="hint">One or many, in English, Hindi or Hinglish. Peecha picks out the refund promises. Never paste an OTP or PIN.</p>
+    <textarea id="text" rows="6" aria-label="Your messages"></textarea>
+    <div class="row">
+      <button id="find" class="strong">Find promises</button>
+      <button id="sample" hidden>Use 15 sample messages</button>
+      <button id="preview" class="quiet">See what gets sent to the AI</button>
+    </div>
+    <pre id="preview-text" hidden></pre>
+    <div id="found"></div>
+    <details>
+      <summary>Names to hide from the AI</summary>
+      <p class="hint">Phone numbers, order numbers and accounts are hidden already. Add your own name here, with commas between names.</p>
+      <div class="row"><input id="names" aria-label="Names to hide"><button id="save-names">Save</button></div>
+    </details>
+  </section>
+
+  <section id="watching" hidden>
+    <h2>Peecha is watching</h2>
+    <div id="watching-list"></div>
+  </section>
+
+  <section id="done" hidden>
+    <h2>Finished</h2>
+    <div id="done-list"></div>
+  </section>
+</main>
+
+<footer><p id="credits"></p></footer>
+<script src="/app.js"></script>
+</body>
+</html>

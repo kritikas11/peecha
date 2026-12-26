@@ -32,6 +32,10 @@ def sent(case):
     return planner.message_sent(case, DUE)
 
 
+def ready(case, level=1):
+    return planner.message_ready(case, "Please pay {amount}.", level)
+
+
 def test_quiet_until_the_promised_date(tmp_path):
     store, _ = new_case(tmp_path)
     assert planner.run_day(store, DUE - timedelta(days=1)) == []
@@ -62,26 +66,26 @@ def test_no_date_asks_the_user_then_watches(tmp_path):
 
 def test_nothing_can_be_sent_without_approval(tmp_path):
     case = new_case(tmp_path)[1]
-    for step in ([], [due], [due, planner.money_missing, sent]):
+    for step in ([], [due], [due, ready, sent]):
         with pytest.raises(planner.NotAllowed):
             planner.message_sent(in_state(tmp_path, *step) if step else case, DUE)
 
 
 def test_silence_after_a_message_asks_again(tmp_path):
-    case = in_state(tmp_path, due, planner.money_missing, sent)
+    case = in_state(tmp_path, due, ready, sent)
     assert planner.new_day(case, DUE + timedelta(days=2))[0].state == "sent"
     assert planner.new_day(case, DUE + timedelta(days=3))[0].state == "due"
 
 
 def test_company_saying_paid_does_not_close_the_case(tmp_path):
-    case = in_state(tmp_path, due, planner.money_missing, sent)
+    case = in_state(tmp_path, due, ready, sent)
     case, _ = planner.reply_received(case, ReplyReading("paid", 0.99), DUE)
     assert case.state == "due"
     assert planner.money_arrived(case)[0].state == "recovered"
 
 
 def test_new_date_becomes_the_deadline(tmp_path):
-    case = in_state(tmp_path, due, planner.money_missing, sent)
+    case = in_state(tmp_path, due, ready, sent)
     new = date(2027, 1, 2)
     case, _ = planner.reply_received(case, ReplyReading("new_date", 0.9, new, "by 2 January"), DUE)
     assert (case.state, case.due, case.check_on, case.quote) == ("promised_again", new, new, "by 2 January")
@@ -98,15 +102,36 @@ def test_new_date_becomes_the_deadline(tmp_path):
     (ReplyReading("new_date", 0.95, START), "needs_you"),
 ])
 def test_reply_moves_the_case(tmp_path, reading, state):
-    case = in_state(tmp_path, due, planner.money_missing, sent)
+    case = in_state(tmp_path, due, ready, sent)
     assert planner.reply_received(case, reading, DUE)[0].state == state
 
 
 def test_dodge_then_escalation(tmp_path):
-    case = in_state(tmp_path, due, planner.money_missing, sent)
+    case = in_state(tmp_path, due, ready, sent)
     case, _ = planner.reply_received(case, ReplyReading("dodge", 0.95), DUE)
-    case, _ = planner.message_ready(case)
-    assert planner.message_sent(case, DUE, escalation=True)[0].state == "escalated"
+    case, _ = planner.message_sent(ready(case, level=2)[0], DUE)
+    assert (case.state, case.level, case.draft) == ("escalated", 2, "")
+
+
+def test_escalation_cannot_skip_a_level(tmp_path):
+    with pytest.raises(planner.NotAllowed):
+        ready(in_state(tmp_path, due), level=2)
+
+
+def test_a_reply_or_payment_cancels_a_waiting_message(tmp_path):
+    case = in_state(tmp_path, due, ready)
+    assert planner.money_arrived(case)[0].draft == ""
+    case, _ = planner.reply_received(case, ReplyReading("dodge", 0.95), DUE)
+    assert (case.state, case.draft) == ("dodged", "")
+
+
+def test_your_answer_restarts_the_agent_and_is_saved(tmp_path):
+    store, case = new_case(tmp_path)
+    case, _ = planner.ask_user(due(case)[0], "How much?")
+    case, _ = planner.user_answered(case, Decimal("900"), "Ajio")
+    store.save(case, DUE, "you said", "900")
+    saved = store.get(case.id)
+    assert (saved.state, saved.amount, saved.company) == ("due", Decimal("900"), "Ajio")
 
 
 @pytest.mark.parametrize("finish", [planner.money_arrived, planner.close])

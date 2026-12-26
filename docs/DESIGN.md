@@ -1,9 +1,17 @@
 # Peecha: system design
 
-Approved 25 Dec 2026.
+Approved 25 Dec 2026. Changed 26 Dec 2026, see the next section.
 
 > **USP: other apps start when you complain. Peecha starts the moment a refund is promised, and never forgets.**
 > It needs no bank statement, bank login or OTP.
+
+## Decisions on 26 Dec 2026
+- **Tagline:** "It remembers what you forget." It covers refunds and forgotten free trials.
+- **One tap.** On the due date the message is written before you open the page. One tap means both "not received" and "send it".
+- **The AI never types facts.** It writes blanks such as `{amount}`, and code fills them from that one case.
+- **Closest app: RefundPe** (home page read 26 Dec 2026). It starts when you report a problem, writes the complaint, emails it after approval and reads replies. So those parts are not our USP. Ours is starting at the promise and remembering the date. Do not claim that every other app waits for a complaint.
+- **Added:** at most two messages per level, then escalate. If the AI's drafts fail twice, code writes a standard message.
+- **The demo has its own case list**, separate from real cases, with one shared credit limit.
 
 ## Context
 **Problem.** Companies promise "refund in 3-4 days", then go quiet. Remembering, calling and arguing with bots falls on you, usually when you are busiest.

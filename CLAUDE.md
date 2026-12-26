@@ -6,7 +6,9 @@ Read `docs/DESIGN.md` at the start of a session: it is the approved design. `doc
 - Project: **Peecha**, Track 5 "Stop Procrastinating". It watches refund promises and chases them until paid. Free trials and autopay are the second case type.
 - Design approved 25 Dec 2026. Day 1 done 25 Dec 2026: privacy filter, credit limiter, promise finder, first 10 evals. The packages listed in the design are approved, inside `.venv` only.
 - Day 2 done 26 Dec 2026: planner (`app/planner.py`), reply reader (Prism), case history, 40 promise and 30 reply evals. Scores per run are in `evals/results/`.
-- Next step: Day 3 in `docs/DESIGN.md` (case agent, fact check, simulated company, web page with "skip days"). Judge answers live in `private/`, which is never uploaded.
+- Day 3 done 26 Dec 2026: case agent, fact check, orchestrator, pretend company, web page with "skip days" (`python -m app.main --demo --fresh`).
+- Next step: Day 4 in `docs/DESIGN.md` (trial cases, screenshots, voice summary, "what left my laptop" page).
+- A discussion is not permission to build. Build only after a clear go-ahead. Judge answers live in `private/`, which is never uploaded.
 
 ## How to work with me
 - I own the system design; Claude writes most of the code. Before building a part, explain what it does, why it is designed that way and the alternatives, in plain language.

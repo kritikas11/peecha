@@ -9,6 +9,7 @@ import json
 import os
 import sqlite3
 from contextlib import closing
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
@@ -35,6 +36,10 @@ class CreditLimitReached(Exception):
 
 class SarvamProblem(Exception):
     """A call failed. The message is safe to show to the user."""
+
+
+class UnusableAnswer(SarvamProblem):
+    """Sarvam answered, but the answer was cut off or in the wrong form."""
 
 
 def chat_cost(input_tokens: int, output_tokens: int) -> float:
@@ -122,6 +127,21 @@ class Ledger:
             db.execute("INSERT OR REPLACE INTO answers VALUES (?, ?)", (key, answer))
 
 
+@dataclass(frozen=True)
+class ToolCall:
+    id: str
+    name: str
+    arguments: dict
+
+
+@dataclass(frozen=True)
+class ToolTurn:
+    """One step of an agent: the tool it chose, and what our code answered."""
+
+    call: ToolCall
+    result: MaskedText
+
+
 class SarvamClient:
     def __init__(self, ledger: Ledger | None = None, sdk=None):
         self.ledger = ledger or Ledger()
@@ -177,6 +197,49 @@ class SarvamClient:
             "temperature": 0.0,
             "max_tokens": max_tokens,
         }
+        return self._chat(purpose, request, user_text.text, lambda message: json.loads(message.content), "valid JSON")
+
+    def ask_tool(
+        self, purpose: str, instructions: str, user_text: MaskedText, turns: list[ToolTurn], tools: list[dict],
+        max_tokens: int = 1500, temperature: float = 0.0,
+    ) -> ToolCall:
+        """Ask Sarvam 105B to choose one tool. Our code runs it; the model never can.
+
+        `instructions` and `tools` must be our own text, never text from the user.
+        """
+        if not all(isinstance(text, MaskedText) for text in [user_text, *(turn.result for turn in turns)]):
+            raise TypeError("Text must go through app.privacy.mask() before it can be sent.")
+
+        messages = [{"role": "system", "content": instructions}, {"role": "user", "content": user_text.text}]
+        for turn in turns:
+            function = {"name": turn.call.name, "arguments": json.dumps(turn.call.arguments, ensure_ascii=False)}
+            messages.append(
+                {"role": "assistant", "tool_calls": [{"id": turn.call.id, "type": "function", "function": function}]}
+            )
+            messages.append({"role": "tool", "tool_call_id": turn.call.id, "content": turn.result.text})
+        request = {
+            "model": CHAT_MODEL,
+            "messages": messages,
+            "tools": tools,
+            "tool_choice": "required",
+            "parallel_tool_calls": False,
+            "reasoning_effort": "none",
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+        }
+
+        def read(message) -> dict:
+            call = message.tool_calls[0]
+            arguments = json.loads(call.function.arguments or "{}")
+            if not isinstance(arguments, dict):
+                raise ValueError("arguments")
+            return {"id": call.id, "name": call.function.name, "arguments": arguments}
+
+        sent = json.dumps(messages[1:], ensure_ascii=False)
+        return ToolCall(**self._chat(purpose, request, sent, read, "a tool call"))
+
+    def _chat(self, purpose: str, request: dict, sent: str, read, wanted: str) -> dict:
+        """One chat call: saved answer first, then the credit check, the call and the log."""
         as_text = json.dumps(request, sort_keys=True, ensure_ascii=False)
         key = hashlib.sha256(as_text.encode()).hexdigest()
         if (saved := self.ledger.saved_answer(key)) is not None:
@@ -184,22 +247,22 @@ class SarvamClient:
 
         sdk = self._connect()
         # A token is at least one byte, so the byte count is a safe upper bound.
-        worst = chat_cost(len(as_text.encode()), max_tokens)
-        call_id = self.ledger.reserve(purpose, CHAT_MODEL, user_text.text, worst)
+        worst = chat_cost(len(as_text.encode()), request["max_tokens"])
+        call_id = self.ledger.reserve(purpose, CHAT_MODEL, sent, worst)
         response = self._run(call_id, sdk.chat.completions_v2, request)
 
         usage = response.usage
         cost = chat_cost(usage.prompt_tokens, usage.completion_tokens) if usage else None
         choice = response.choices[0]
         try:
-            if choice.finish_reason != "stop":
+            if choice.finish_reason not in ("stop", "tool_calls"):
                 raise ValueError(choice.finish_reason)
-            answer = json.loads(choice.message.content)
-        except (TypeError, ValueError) as error:
+            answer = read(choice.message)
+        except (TypeError, ValueError, IndexError, AttributeError) as error:
             self.ledger.settle(call_id, "unusable answer", cost)
-            raise SarvamProblem("Sarvam's answer was cut off or was not valid JSON.") from error
+            raise UnusableAnswer(f"Sarvam's answer was cut off or was not {wanted}.") from error
         self.ledger.settle(call_id, "ok", cost)
-        self.ledger.save_answer(key, choice.message.content)
+        self.ledger.save_answer(key, json.dumps(answer, ensure_ascii=False))
         return answer
 
     def ask_choice(self, purpose: str, question: str, options: dict[str, str], text: MaskedText) -> dict[str, float]:

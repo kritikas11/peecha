@@ -29,6 +29,11 @@ class Case:
     due: date | None  # the date the COMPANY promised; follow-ups quote it
     quote: str
     check_on: date | None  # when Peecha looks at the case next
+    says_paid: bool = False  # the company claims it already paid, so `due` is not a promise
+    level: int = 0  # the highest escalation level already contacted
+    draft: str = ""  # waiting for your approval; still has blanks such as {amount}
+    draft_level: int = 0
+    tries: int = 0  # messages already sent to the current level
 
 
 @dataclass(frozen=True)
@@ -57,10 +62,25 @@ class CaseStore:
                 # Databases made on Day 1 do not have this column yet.
                 db.execute("ALTER TABLE cases ADD COLUMN check_on TEXT")
                 db.execute("UPDATE cases SET check_on = due")
+            columns = [row[1] for row in db.execute("PRAGMA table_info(cases)")]
+            for name, kind in (("level", "INTEGER"), ("draft", "TEXT"), ("draft_level", "INTEGER"), ("tries", "INTEGER")):
+                if name not in columns:
+                    default = "''" if kind == "TEXT" else "0"
+                    db.execute(f"ALTER TABLE cases ADD COLUMN {name} {kind} NOT NULL DEFAULT {default}")
             db.execute(
                 "CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, case_id INTEGER, day TEXT,"
                 " kind TEXT, note TEXT)"
             )
+            db.execute("CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT)")
+
+    def setting(self, name: str, default: str = "") -> str:
+        with closing(sqlite3.connect(self.path)) as db:
+            row = db.execute("SELECT value FROM settings WHERE name = ?", (name,)).fetchone()
+        return row[0] if row else default
+
+    def set_setting(self, name: str, value: str) -> None:
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("INSERT OR REPLACE INTO settings VALUES (?, ?)", (name, value))
 
     def add_refund(self, promise: Promise, message_date: date) -> int:
         due = promise.due.isoformat() if promise.due else None
@@ -90,10 +110,14 @@ class CaseStore:
     def all(self) -> list[Case]:
         with closing(sqlite3.connect(self.path)) as db:
             rows = db.execute(
-                "SELECT id, state, company, amount, message_date, due, quote, check_on FROM cases ORDER BY id"
+                "SELECT id, state, company, amount, message_date, due, quote, check_on, says_paid,"
+                " level, draft, draft_level, tries FROM cases ORDER BY id"
             ).fetchall()
         return [
-            Case(r[0], r[1], r[2], None if r[3] is None else Decimal(r[3]), _day(r[4]), _day(r[5]), r[6], _day(r[7]))
+            Case(
+                r[0], r[1], r[2], None if r[3] is None else Decimal(r[3]), _day(r[4]), _day(r[5]), r[6], _day(r[7]),
+                bool(r[8]), *r[9:],
+            )
             for r in rows
         ]
 
@@ -107,12 +131,20 @@ class CaseStore:
         """Save the case and what happened, together or not at all."""
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute(
-                "UPDATE cases SET state = ?, due = ?, quote = ?, check_on = ? WHERE id = ?",
+                "UPDATE cases SET state = ?, company = ?, amount = ?, due = ?, quote = ?, check_on = ?, says_paid = ?,"
+                " level = ?, draft = ?, draft_level = ?, tries = ? WHERE id = ?",
                 (
                     case.state,
+                    case.company,
+                    None if case.amount is None else str(case.amount),
                     case.due.isoformat() if case.due else None,
                     case.quote,
                     case.check_on.isoformat() if case.check_on else None,
+                    case.says_paid,
+                    case.level,
+                    case.draft,
+                    case.draft_level,
+                    case.tries,
                     case.id,
                 ),
             )

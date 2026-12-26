@@ -1,0 +1,8 @@
+{
+  "id": "online_shopping_grievance",
+  "companies": ["amazon", "flipkart", "myntra", "meesho", "ajio", "nykaa"],
+  "text": "Under the Consumer Protection (E-Commerce) Rules, 2020, the grievance officer must acknowledge a complaint within 48 hours and resolve it within one month of receiving it.",
+  "source": "https://fcainfoweb.nic.in/PMS/writereaddata/2021_LS_B_1317.pdf",
+  "source_note": "Government of India answer to Lok Sabha question 1317, 9 February 2021. Checked 26 December 2026.",
+  "companies_note": "Our own list of online shops we are sure about. For any other company, Peecha says it has no confirmed rule."
+}
