@@ -37,6 +37,9 @@ _TO_COMPANY = re.compile(
     r"|\byour (?:last|latest|second|own|promise|grievance|support|company)\b", re.I)
 _WRONG_VOICE = re.compile(r"\bthe customer(?:'s)?\b(?! (?:support|service|care))", re.I)
 
+# The first message is a friendly reminder. Asking for a named person comes later.
+_DEMANDS_A_PERSON = re.compile(r"\b(?:human|person|names?|named|manager|supervisor|representative)\b", re.I)
+
 QUESTION = (
     "FACTS lists everything known about a customer's refund case. DRAFT is a message written for the customer to send. "
     "Asking for a refund, a date, a reason or a human is always fine. Is the DRAFT backed by the FACTS?"
@@ -75,7 +78,7 @@ def fill(template: str, values: dict[str, str]) -> str:
 
 def problems_in(
     template: str, values: dict[str, str], known_labels: dict[str, str], answered: bool, written: bool,
-    to_company: bool = True,
+    to_company: bool = True, gentle: bool = False,
 ) -> list[str]:
     """What plain code can prove is wrong. The wording is for the agent, which gets one retry."""
     problems = []
@@ -104,6 +107,8 @@ def problems_in(
         problems.append("The company has not replied, so do not mention a reply from it.")
     if not written and _SILENCE.search(rest):
         problems.append("This is the first message to the company, so do not say that it has not answered.")
+    if gentle and _DEMANDS_A_PERSON.search(rest):
+        problems.append("This is only a first reminder. Ask for a clear date, but not for a person or a name.")
     if not to_company and _TO_COMPANY.search(rest):
         problems.append("This goes to the helpline. Write about {company} by name, and never call it 'you'.")
     if not to_company and "{company}" not in template:

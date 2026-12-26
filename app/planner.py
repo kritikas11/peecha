@@ -11,7 +11,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from app.agents.reply_reader import ReplyReading
-from app.models import Case, CaseStore
+from app.models import Case, CaseStore, first_late_day
 
 # Our own choice, not a legal rule: how long a company gets to answer a message.
 DAYS_TO_ANSWER = 3
@@ -27,11 +27,11 @@ NEW_DATE_NOTE = "They promised again, now by"
 
 # What each state needs next, in words the user sees.
 NEXT_STEP = {
-    "watching": "Nothing to do. Waiting for the promised date.",
-    "due": "The date has come. Peecha is writing the message.",
+    "watching": "Nothing to do. Peecha checks once the promised date has passed.",
+    "due": "It is time to check. Peecha is writing the message.",
     "waiting_approval": "Did the money arrive? If not, approve the message.",
     "sent": "Waiting for the company to answer.",
-    "promised_again": "They gave a new date. Waiting for it.",
+    "promised_again": "They gave a new date. Peecha checks once it has passed.",
     "dodged": "They avoided the question. Peecha is writing the next message.",
     "escalated": "Waiting for the higher level to answer.",
     "needs_you": "Peecha needs your help.",
@@ -64,7 +64,8 @@ def new_day(case: Case, today: date) -> tuple[Case, str]:
         return case, ""
     if case.state in {"sent", "escalated"}:
         return replace(case, state="due"), f"No answer in {DAYS_TO_ANSWER} days."
-    return replace(case, state="due"), "The promised date is here."
+    late = case.due and case.due < today and not case.says_paid
+    return replace(case, state="due"), "The promised date has passed." if late else "It is time to check."
 
 
 def money_arrived(case: Case) -> tuple[Case, str]:
@@ -137,8 +138,8 @@ def reply_received(case: Case, reading: ReplyReading, today: date) -> tuple[Case
         if reading.due is None or reading.due < today:
             return needs_you, "They gave a new time, but I could not work out the date. When should I check?"
         return (
-            replace(case, state="promised_again", due=reading.due, quote=reading.quote, check_on=reading.due,
-                    says_paid=False),
+            replace(case, state="promised_again", due=reading.due, quote=reading.quote,
+                    check_on=first_late_day(reading.due), says_paid=False),
             f"{NEW_DATE_NOTE} {reading.due}.",
         )
     if reading.label == "dodge":

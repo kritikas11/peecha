@@ -86,20 +86,20 @@ Run on 26 Dec 2026 with real Sarvam calls. Every run is saved in [`evals/results
 
 | Test | First run | Latest |
 |---|---|---|
-| Refund promises found (40 messages, 32 promises) | 32/32 | 32/32 |
-| Amount and date correct | 32/32 | 32/32 |
+| Refund promises found (first 40 messages, now 46) | 32/32 | 38/38 |
+| Amount and date correct | 32/32 | 38/38 |
 | False alarms | 0 | 0 |
-| Reply labels correct | 27/30 | 28/30 |
-| New dates read from replies | 4/6 | 6/6 |
+| Reply labels correct | 27/30 | 31/33 |
+| New dates read from replies | 4/6 | 8/8 |
 | Case agent makes a sensible choice (15 situations) | 8/15 | 15/15 |
 | Finished messages with no wrong number | 7/7 | 14/14 |
-| Bad drafts stopped by the fact check | 8/8 | 11/11 |
-| Good drafts allowed by the fact check | 4/4 | 6/7 |
+| Bad drafts stopped by the fact check | 8/8 | 12/12 |
+| Good drafts allowed by the fact check | 4/4 | 8/8 |
 | Full stories against the pretend company | 6/6 | 6/6 |
 
 For replies, neither wrong label was above the 80% cut-off, so both would have gone to the user.
 
-**Read these with care:** the messages are invented, the sets are small, and we improved the reply reader and the case agent after seeing their first results, and added harder cases as we found mistakes. Scores also missed some errors that we found only by reading the messages, such as a mention of a reply that never came. Those now have their own checks. Real messages will be harder.
+**Read these with care:** the messages are invented, the sets are small, and we improved the reply reader and the case agent after seeing their first results, and added harder cases as we found mistakes. Scores also missed some errors that we found only by reading the messages, such as a mention of a reply that never came. Those now have their own checks. Once, "2 January" was saved as 2 February while the story still passed, so code now reads written dates itself. The one good draft that used to be stopped was reworded when we changed what a first message may ask, so that 8/8 is not proof of a better check. Real messages will be harder.
 
 ## Try it
 
@@ -135,17 +135,17 @@ IRCTC: Ticket cancel ho gaya hai. Aapka refund Rs. 845 agle 4 din mein aa jayega
 ```powershell
 python -m app.find message.txt --preview             # see what would be sent; sends nothing
 python -m app.find message.txt --date 2026-12-25     # find the promise and save a case
-python -m app.cases list --today 2026-12-29          # jump to the promised date
-python -m app.cases work --today 2026-12-29          # Peecha writes the message
-python -m app.cases send 1 --today 2026-12-29        # not received: you approve it, then paste it yourself
-python -m app.cases reply 1 reply.txt --today 2026-12-30   # read the answer, saved in reply.txt
+python -m app.cases list --today 2026-12-30          # the day after the promised date
+python -m app.cases work --today 2026-12-30          # Peecha writes the message
+python -m app.cases send 1 --today 2026-12-30        # not received: you approve it, then paste it yourself
+python -m app.cases reply 1 reply.txt --today 2026-12-31   # read the answer, saved in reply.txt
 python -m app.cases history 1
 ```
 
 **Tests and evals**
 
 ```powershell
-python -m pytest              # 191 tests, no key or credits needed
+python -m pytest              # 218 tests, no key or credits needed
 python -m evals.run_promises  # uses Sarvam credits
 python -m evals.run_replies   # uses Sarvam credits
 python -m evals.run_drafts    # uses Sarvam credits

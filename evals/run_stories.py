@@ -22,6 +22,7 @@ from simulator import company
 
 START = date(2026, 12, 25)
 MAX_DAYS = 60
+MOST_DAYS = 25  # a story that takes longer went wrong somewhere
 # personality -> (how it should end, the highest level that should be needed)
 WANT = {"pays": ("recovered", 1), "polite": ("recovered", 1), "bot_loop": ("recovered", 2),
         "dodger": ("recovered", 2), "refuser": ("closed", 3), "silent": ("closed", 3)}
@@ -64,13 +65,16 @@ def main() -> None:
         for personality, (state, level) in WANT.items():
             store = play(personality, Path(folder), client)
             case = store.get(1)
-            ok = (case.state, case.level) == (state, level)
+            # A misread date can still end well, only much later, so the length counts too.
+            history = store.history(1)
+            days = (history[-1].day - history[0].day).days
+            ok = (case.state, case.level) == (state, level) and days <= MOST_DAYS
             right += ok
             print(f"\n{'PASS' if ok else 'FAIL'}  {personality}: {case.state} at level {case.level}")
             for event in store.history(1):
                 print(f"   {event.day}  {event.kind}: {event.note}")
             if not ok:
-                failures.append(f"{personality}: wanted {state} at level {level}, got {case.state} at level {case.level}")
+                failures.append(f"{personality}: wanted {state} at level {level}, got {case.state} at level {case.level} after {days} days")
     print()
     save_run("stories", {"ended_correctly": f"{right}/{len(WANT)}"}, failures)
     total, today_cost = client.ledger.spent()

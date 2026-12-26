@@ -9,6 +9,7 @@ from app.agents.reply_reader import ReplyReading
 from app.models import CaseStore, Promise
 
 START, DUE = date(2026, 12, 25), date(2026, 12, 29)
+LATE = DUE + timedelta(days=1)  # the first day the promise is broken
 
 
 def new_case(tmp_path, due=DUE):
@@ -25,7 +26,7 @@ def in_state(tmp_path, *steps):
 
 
 def due(case):
-    return planner.new_day(case, DUE)
+    return planner.new_day(case, LATE)
 
 
 def sent(case):
@@ -36,17 +37,17 @@ def ready(case, level=1):
     return planner.message_ready(case, "Please pay {amount}.", level)
 
 
-def test_quiet_until_the_promised_date(tmp_path):
+def test_quiet_until_the_promised_day_is_over(tmp_path):
     store, _ = new_case(tmp_path)
-    assert planner.run_day(store, DUE - timedelta(days=1)) == []
-    assert [c.state for c in planner.run_day(store, DUE)] == ["due"]
+    assert planner.run_day(store, DUE) == []  # they still have the whole day
+    assert [c.state for c in planner.run_day(store, LATE)] == ["due"]
 
 
 def test_running_twice_on_one_day_changes_nothing(tmp_path):
     store, case = new_case(tmp_path)
-    planner.run_day(store, DUE)
+    planner.run_day(store, LATE)
     before = store.history(case.id)
-    assert planner.run_day(store, DUE) == []
+    assert planner.run_day(store, LATE) == []
     assert store.history(case.id) == before
 
 
@@ -88,8 +89,9 @@ def test_new_date_becomes_the_deadline(tmp_path):
     case = in_state(tmp_path, due, ready, sent)
     new = date(2027, 1, 2)
     case, _ = planner.reply_received(case, ReplyReading("new_date", 0.9, new, "by 2 January"), DUE)
-    assert (case.state, case.due, case.check_on, case.quote) == ("promised_again", new, new, "by 2 January")
-    assert planner.new_day(case, new)[0].state == "due"
+    assert (case.state, case.due, case.check_on, case.quote) == ("promised_again", new, new + timedelta(days=1), "by 2 January")
+    assert planner.new_day(case, new)[0].state == "promised_again"
+    assert planner.new_day(case, new + timedelta(days=1))[0].state == "due"
 
 
 @pytest.mark.parametrize("reading,state", [
@@ -150,4 +152,11 @@ def test_day_1_database_still_opens(tmp_path):
     db.execute("INSERT INTO cases VALUES (1,'refund','watching','Ajio','10','2026-12-25','2026-12-29','q',0)")
     db.commit()
     db.close()
-    assert CaseStore(path).get(1).check_on == DUE
+    assert CaseStore(path).get(1).check_on == LATE
+    assert CaseStore(path).get(1).check_on == LATE  # opening it again does not add another day
+
+
+def test_a_paid_claim_is_checked_at_once(tmp_path):
+    store = CaseStore(tmp_path / "t.db")
+    store.add_refund(Promise("Ajio", Decimal("5"), START, "Refund credited", True), START)
+    assert planner.run_day(CaseStore(tmp_path / "t.db"), START)[0].state == "due"

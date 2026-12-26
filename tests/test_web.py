@@ -24,7 +24,7 @@ def test_story_from_promise_to_one_tap(tmp_path):
     assert web.post("/api/cases", json=CASE).json()["cases"][0]["state"] == "watching"
     state = web.post("/api/skip", json={"until_needed": True}).json()
     case = state["cases"][0]
-    assert (state["today"], case["state"]) == ("2026-12-29", "waiting_approval")
+    assert (state["today"], case["state"]) == ("2026-12-30", "waiting_approval")
     assert "₹845 by 29 December 2026" in case["message"]
     case = web.post("/api/cases/1/send", json={}).json()["cases"][0]
     assert case["state"] == "sent" and "₹845" in case["history"][-1]["note"]
@@ -83,6 +83,7 @@ def test_pretend_reply_arrives_the_next_day(tmp_path):
     sdk.create = create
     web = page(tmp_path, sdk=sdk)
     web.post("/api/cases", json=CASE | {"personality": "dodger", "due": DEMO_START.isoformat()})
+    web.post("/api/skip", json={"days": 1})
     web.post("/api/cases/1/send", json={})
     case = web.post("/api/skip", json={"days": 1}).json()["cases"][0]
     assert "reply" in [event["kind"] for event in case["history"]] and case["state"] == "waiting_approval"

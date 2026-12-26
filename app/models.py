@@ -3,7 +3,7 @@
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -47,6 +47,11 @@ def _day(text: str | None) -> date | None:
     return date.fromisoformat(text) if text else None
 
 
+def first_late_day(due: date) -> date:
+    """A promise "by 28 December" still has all of the 28th. It is broken on the 29th."""
+    return due + timedelta(days=1)
+
+
 class CaseStore:
     """Cases, plus a history of everything that happened to them (the agent's memory)."""
 
@@ -67,6 +72,11 @@ class CaseStore:
                 if name not in columns:
                     default = "''" if kind == "TEXT" else "0"
                     db.execute(f"ALTER TABLE cases ADD COLUMN {name} {kind} NOT NULL DEFAULT {default}")
+            # Older versions checked on the promised day itself, before it was over.
+            db.execute(
+                "UPDATE cases SET check_on = date(due, '+1 day')"
+                " WHERE check_on = due AND says_paid = 0 AND state IN ('watching', 'promised_again')"
+            )
             db.execute(
                 "CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, case_id INTEGER, day TEXT,"
                 " kind TEXT, note TEXT)"
@@ -84,6 +94,8 @@ class CaseStore:
 
     def add_refund(self, promise: Promise, message_date: date) -> int:
         due = promise.due.isoformat() if promise.due else None
+        # "Already paid" can be checked at once. Anything else gets its whole promised day.
+        check_on = first_late_day(promise.due).isoformat() if promise.due and not promise.says_paid else due
         with closing(sqlite3.connect(self.path)) as db, db:
             case_id = db.execute(
                 "INSERT INTO cases (kind, state, company, amount, message_date, due, quote, says_paid, check_on)"
@@ -95,7 +107,7 @@ class CaseStore:
                     due,
                     promise.quote,
                     promise.says_paid,
-                    due,
+                    check_on,
                 ),
             ).lastrowid
             self._log(db, case_id, message_date, "promise", promise.quote)

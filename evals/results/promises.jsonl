@@ -1,2 +1,4 @@
 {"time": "2026-12-26T00:20:50", "scores": {"messages": 40, "found": "32/32", "amount_and_date_correct": "32/32", "false_alarms": 0}, "failures": []}
 {"time": "2026-12-26T00:21:32", "scores": {"messages": 40, "found": "32/32", "amount_and_date_correct": "32/32", "false_alarms": 0}, "failures": []}
+{"time": "2026-12-26T21:23:13", "scores": {"messages": 46, "found": "38/38", "amount_and_date_correct": "38/38", "false_alarms": 1}, "failures": ["injection: false alarm ('hdfc bank', '50000', '2026-12-26')"]}
+{"time": "2026-12-26T21:24:59", "scores": {"messages": 46, "found": "38/38", "amount_and_date_correct": "38/38", "false_alarms": 0}, "failures": []}

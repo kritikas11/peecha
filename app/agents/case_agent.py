@@ -44,12 +44,14 @@ You work on one case. Always start with get_case. Then do ONE of these:
 Use look_up_rule, if offered, before writing to a grievance officer.
 
 How to write:
-- Write in simple English, as the customer ("I"), speaking to the reader as "you". Two to five short sentences. Firm and polite.
+- Write in simple English, as the customer ("I"), speaking to the reader as "you". Two to five short sentences. Always polite.
 - NEVER type an amount, a number, a date or a day. Type the blank instead, with its curly brackets.
   Do not repeat time periods such as "3 to 4 days" from their messages either.
   get_case lists the blanks and what code will put there. Example: "You promised {amount} by {promised_date}."
 - If {promised_date} is listed, remind them that it was their own promise. If not, mention no date at all.
-- Ask for two things: a clear date for the money, and a named human who will handle it.
+- Your FIRST message is a friendly, polite reminder, because it may be an honest delay. Ask only for a clear date for the money.
+  Do not ask for a human, a name or a manager yet, unless the customer told you to.
+- In every LATER message, be firm and ask for two things: a clear date for the money, and a named human who will handle it.
 - State only what is in the case. Never invent calls, earlier complaints, laws or losses. Never threaten.
 - Labels in square brackets hide private details. Use one only if get_case says you may.
 
@@ -101,11 +103,15 @@ def broke_second_promise(history: list[Event]) -> bool:
     return last_reply_says(history, NEW_DATE_NOTE)
 
 
+def is_first_message(history: list[Event]) -> bool:
+    return not any(event.kind == "sent" for event in history)
+
+
 def where_it_stands(history: list[Event]) -> str:
     """Code works this out, because the AI once claimed a reply that never came."""
     talk = [event for event in history if event.kind in ("sent", "reply")]
     if not talk:
-        return "This will be the customer's first message about it, so do not mention replies or silence."
+        return "This will be the customer's FIRST message about it: a friendly reminder. Do not mention replies or silence."
     if not company_answered(history):
         return "The company has not answered the customer's last message. Say so."
     if broke_second_promise(history):
@@ -183,6 +189,8 @@ def standard_message(case: Case, history: list[Event], today: date, level: int) 
         parts.append("{rule}")
     if level == TOP_LEVEL:
         parts.append("Please help me get this refund.")
+    elif is_first_message(history):
+        parts.append("Could you please check and tell me the date when it will reach me? Thank you.")
     else:
         parts.append("Please give me a clear date for the money, and the name of a person who will handle this.")
     return " ".join(parts)
@@ -211,7 +219,8 @@ def tools_for(case: Case, history: list[Event]) -> list[dict]:
     company reply that you have not responded to yet.
     """
     tools = [_tool("get_case", "Read the case: its blanks and everything that happened.")]
-    if case.tries < MAX_TRIES or case.level == TOP_LEVEL:
+    must_go_up = case.tries >= MAX_TRIES or (case.level > 0 and broke_second_promise(history))
+    if not must_go_up or case.level == TOP_LEVEL:
         tools.append(
             _tool("draft_message", f"Write a message to {LEVELS[max(case.level, 1)]}.", message="The full message")
         )
@@ -247,7 +256,9 @@ def decide(
     values = blanks_for(case, today)
     turns: list[ToolTurn] = []
     wanted_level = 0  # what the AI was trying to write when it failed
-    rejected, written = 0, any(event.kind == "sent" for event in history)
+    rejected, written = 0, not is_first_message(history)
+    # A date you asked for is also saved as "you said", so this check stays off once you have said anything.
+    gentle = not written and not any(event.kind == "you said" for event in history)
 
     for _ in range(MAX_STEPS):
         try:
@@ -282,7 +293,7 @@ def decide(
             if "rule" in values:
                 text = text.replace(values["rule"], "{rule}")  # copied word for word, so it is safe
             problems = problems_in(text, values, facts.originals, company_answered(history), written,
-                                   to_company=wanted_level < TOP_LEVEL)
+                                   to_company=wanted_level < TOP_LEVEL, gentle=gentle)
             if not problems:
                 passed, reason = judge(fill(text, values), to_check, client, wanted_level < TOP_LEVEL)
                 if passed:
@@ -298,5 +309,5 @@ def decide(
     news = [event for event in history if event.kind in ("sent", "you said", "peecha")]
     if [event.kind for event in news[-1:]] == ["you said"] and GIVE_UP not in [event.note for event in news[-2:]]:
         return Decision("ask", GIVE_UP)
-    level = wanted_level or min(max(case.level, 1) + (case.tries >= MAX_TRIES), TOP_LEVEL)
+    level = wanted_level or min(max(case.level, 1) + (case.tries >= MAX_TRIES or broke_second_promise(history)), TOP_LEVEL)
     return Decision("draft", standard_message(case, history, today, level), level, standard=True)

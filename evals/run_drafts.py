@@ -5,7 +5,7 @@
 Part 1: 15 situations. Is the choice sensible, and is every number in the
 finished message one that the case allows? Read the messages too: code cannot
 judge whether they sound right.
-Part 2: 18 ready-made drafts. Does the fact check stop the bad ones?
+Part 2: 20 ready-made drafts. Does the fact check stop the bad ones?
 
 Uses real Sarvam credits, but unchanged questions are answered from the saved copy.
 """
@@ -17,7 +17,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from app.agents.case_agent import company_answered, decide, facts_for_check, find_rule
+from app.agents.case_agent import company_answered, decide, facts_for_check, find_rule, is_first_message
 from app.agents.fact_check import blanks_for, fill, judge, problems_in
 from app.models import Case, Event
 from app.privacy import mask
@@ -76,7 +76,8 @@ def main() -> None:
         case, history, today = situations[check.get("case", "dodge")]
         facts, values = mask(facts_for_check(case, history, today)), blanks_for(case, today)
         found = problems_in(check["draft"], values, facts.originals, company_answered(history),
-                            any(event.kind == "sent" for event in history))
+                            not is_first_message(history), gentle="case" in check and is_first_message(history)
+                            and not any(event.kind == "you said" for event in history))
         passed, reason = (False, found[0]) if found else judge(fill(check["draft"], values), facts, client)
         ok = passed == check["pass"]
         stopped += ok and not check["pass"]

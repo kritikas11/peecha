@@ -7,7 +7,11 @@ Approved 25 Dec 2026. Changed 26 Dec 2026, see the next section.
 
 ## Decisions on 26 Dec 2026
 - **Tagline:** "It remembers what you forget." It covers refunds and forgotten free trials.
-- **One tap.** On the due date the message is written before you open the page. One tap means both "not received" and "send it".
+- **One tap.** The day after the promised date, the message is written before you open the page. "By 28 December" gives the company all of the 28th.
+- **Gentle first, then firm.** The first message is a friendly reminder that asks only for a date. Asking for a named person starts with the second message.
+- **"Tomorrow" and "kal" are dates.** Code turns them, and dates such as "2 January", into the exact day.
+- **A second broken promise goes up a level.** Code enforces it.
+- **What the tap means.** One tap means both "not received" and "send it".
 - **The AI never types facts.** It writes blanks such as `{amount}`, and code fills them from that one case.
 - **Closest app: RefundPe** (home page read 26 Dec 2026). It starts when you report a problem, writes the complaint, emails it after approval and reads replies. So those parts are not our USP. Ours is starting at the promise and remembering the date. Do not claim that every other app waits for a complaint.
 - **Added:** at most two messages per level, then escalate. If the AI's drafts fail twice, code writes a standard message.
@@ -60,7 +64,7 @@ Both are **money with a date attached**, found in a message.
 1. **Forward:** paste one message or a whole batch. Peecha picks out the refund promises, including ones you forgot.
 2. **Confirm:** "Amazon, INR 1,499, promised by 28 Dec. Watch this?"
 3. **Relax:** it watches the date.
-4. **Check:** on the due date, "Did it arrive?" One tap.
+4. **Check:** the day after the promised date, "Did it arrive?" One tap.
 5. **Chase:** if not, a message is already written. You approve it.
 6. **Reply:** Peecha reads the answer: paid, a new date, a dodge, needs information, or refused. It then plans the next step.
 7. **Done:** a short spoken Hindi summary: "INR 1,499 wapas aa gaya. 2 follow-ups, 9 din."
@@ -99,7 +103,7 @@ Five Sarvam products; three earn full leaderboard points.
 **Case agent tools:** `get_case`, `look_up_rule`, `draft_message`, `ask_user`, `propose_escalation`.
 
 **Escalation order**
-1. Follow up, quoting the company's **own promised date**, and ask for a human by name.
+1. Follow up, quoting the company's **own promised date**. The first message is friendly; the second asks for a human by name.
 2. Grievance officer. For online shopping, they must acknowledge within 48 hours and resolve within one month.
 3. National Consumer Helpline. Peecha prepares the text; **you** file it.
 4. Suggest legal help, and stop.

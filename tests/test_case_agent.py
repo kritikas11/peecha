@@ -15,7 +15,8 @@ from app.privacy import MaskedText
 from app.sarvam_client import CreditLimitReached, Ledger, SarvamClient, UnusableAnswer
 
 START, DUE = date(2026, 12, 25), date(2026, 12, 29)
-GOOD = "You promised {amount} by {promised_date}. Please name a person who will handle this."
+LATE = date(2026, 12, 30)  # the first day the promise is broken
+GOOD = "You promised {amount} by {promised_date}. Please tell me when it will reach me."
 
 
 class FakeSarvam:
@@ -51,7 +52,7 @@ def new_store(tmp_path, *promises):
     return store
 
 
-def run(tmp_path, sdk, today=DUE, **limits):
+def run(tmp_path, sdk, today=LATE, **limits):
     store = new_store(tmp_path)
     work(store, today, client_for(tmp_path, sdk, **limits))
     return store, store.get(1)
@@ -63,13 +64,14 @@ READ, DRAFT = ("get_case", ""), ("draft_message", GOOD)
 def test_message_is_ready_on_the_date_without_you_doing_anything(tmp_path):
     store, case = run(tmp_path, FakeSarvam(READ, DRAFT))
     assert (case.state, case.draft_level) == ("waiting_approval", 1)
-    assert "₹1,400 by 29 December 2026" in finished_message(case, DUE)
+    assert "₹1,400 by 29 December 2026" in finished_message(case, LATE)
     assert "sent" not in [event.kind for event in store.history(1)]
 
 
-def test_nothing_happens_before_the_date(tmp_path):
+@pytest.mark.parametrize("day", [START, DUE])
+def test_nothing_happens_until_the_promised_day_is_over(tmp_path, day):
     sdk = FakeSarvam(READ, DRAFT)
-    assert run(tmp_path, sdk, today=START)[1].state == "watching"
+    assert run(tmp_path, sdk, today=day)[1].state == "watching"
     assert not sdk.requests
 
 
@@ -106,7 +108,7 @@ def test_one_retry_then_a_standard_message(tmp_path):
     (tmp_path / "b").mkdir()
     sdk = FakeSarvam(READ, bad, bad, DRAFT)
     store, case = run(tmp_path / "b", sdk)
-    assert len(sdk.requests) == 3 and "₹1,999" not in finished_message(case, DUE)
+    assert len(sdk.requests) == 3 and "₹1,999" not in finished_message(case, LATE)
     assert "standard" in store.history(1)[-1].note
 
 
@@ -142,42 +144,42 @@ def test_after_the_last_level_it_stops_without_spending(tmp_path):
     store = new_store(tmp_path)
     store.save(replace(store.get(1), level=3, state="due"), DUE, "due", "No answer")
     sdk = FakeSarvam(READ)
-    work(store, DUE, client_for(tmp_path, sdk))
+    work(store, LATE, client_for(tmp_path, sdk))
     assert store.get(1).state == "needs_you" and not sdk.requests
 
 
 def test_unknown_amount_asks_you_and_costs_nothing(tmp_path):
     store = new_store(tmp_path, Promise("Myntra", None, DUE, "Refund soon", False))
     sdk = FakeSarvam(READ, DRAFT)
-    work(store, DUE, client_for(tmp_path, sdk))
+    work(store, LATE, client_for(tmp_path, sdk))
     assert store.get(1).state == "needs_you" and not sdk.requests
     case, _ = planner.user_answered(store.get(1), Decimal("1000"))
     store.save(case, DUE, "you said", "1000")
-    work(store, DUE, client_for(tmp_path, sdk))
-    assert "₹1,000" in finished_message(store.get(1), DUE)
+    work(store, LATE, client_for(tmp_path, sdk))
+    assert "₹1,000" in finished_message(store.get(1), LATE)
 
 
 def test_agent_may_not_ask_for_secrets(tmp_path):
     store = new_store(tmp_path)
     store.save(replace(store.get(1), state="dodged"), DUE, "reply", "Tell us more.")
     steps = READ, ("ask_user", "What is the OTP?"), ("ask_user", "Which item was it?")
-    work(store, DUE, client_for(tmp_path, FakeSarvam(*steps)))
+    work(store, LATE, client_for(tmp_path, FakeSarvam(*steps)))
     assert store.history(1)[-1].note == "Which item was it?"
 
 
 def test_private_details_are_hidden_but_come_back_in_your_message(tmp_path):
     store = new_store(tmp_path, Promise("Amazon", Decimal("10"), DUE, "Dear Asha, refund for order 171-1234567-1234567", False))
     sdk = FakeSarvam(READ, ("draft_message", GOOD + " Order [ORDER_1]."))
-    work(store, DUE, client_for(tmp_path, sdk))
+    work(store, LATE, client_for(tmp_path, sdk))
     sent = str(sdk.requests) + str(sdk.judged)
     assert "Asha" not in sent and "171-1234567" not in sent
-    assert "171-1234567-1234567" in finished_message(store.get(1), DUE)
+    assert "171-1234567-1234567" in finished_message(store.get(1), LATE)
 
 
 def test_a_failure_leaves_the_case_for_next_time(tmp_path):
     store = new_store(tmp_path)
     with pytest.raises(CreditLimitReached):
-        work(store, DUE, client_for(tmp_path, FakeSarvam(READ), total=0.0001))
+        work(store, LATE, client_for(tmp_path, FakeSarvam(READ), total=0.0001))
     assert store.get(1).state == "due"
 
 
@@ -209,7 +211,7 @@ def test_rules_only_for_companies_we_are_sure_about():
 
 
 @pytest.mark.parametrize("events,words", [
-    ([], "first message"),
+    ([], "FIRST message"),
     ([("sent", "x")], "not answered"),
     ([("sent", "x"), ("reply", planner.DODGE_NOTE)], "gave no date"),
     ([("sent", "x"), ("reply", planner.DODGE_NOTE), ("sent", "y"), ("due", "No answer")], "not answered"),
@@ -255,7 +257,17 @@ def test_the_same_level_is_not_asked_a_third_time(tmp_path):
     store = new_store(tmp_path)
     store.save(replace(store.get(1), level=1, tries=2, state="due"), DUE, "due", "No answer")
     sdk = FakeSarvam(READ, ("propose_escalation", GOOD))
-    work(store, DUE, client_for(tmp_path, sdk))
+    work(store, LATE, client_for(tmp_path, sdk))
+    names = [tool["function"]["name"] for tool in sdk.requests[1]["tools"]]
+    assert "draft_message" not in names and store.get(1).draft_level == 2
+
+
+def test_a_second_broken_promise_goes_up_a_level(tmp_path):
+    store = new_store(tmp_path)
+    store.save(replace(store.get(1), level=1, tries=1, state="due"), DUE, "sent", "x")
+    store.save(store.get(1), DUE, "reply", planner.NEW_DATE_NOTE + " 2026-12-30.")
+    sdk = FakeSarvam(READ, ("draft_message", GOOD))
+    work(store, date(2026, 12, 31), client_for(tmp_path, sdk))
     names = [tool["function"]["name"] for tool in sdk.requests[1]["tools"]]
     assert "draft_message" not in names and store.get(1).draft_level == 2
 
@@ -275,7 +287,7 @@ def test_helpline_is_never_addressed_as_the_company(tmp_path):
 def test_questions_never_show_a_blank(tmp_path):
     store = new_store(tmp_path)
     store.save(replace(store.get(1), state="dodged"), DUE, "reply", "Tell us more.")
-    work(store, DUE, client_for(tmp_path, FakeSarvam(READ, ("ask_user", "Did {amount} come in cash?"))))
+    work(store, LATE, client_for(tmp_path, FakeSarvam(READ, ("ask_user", "Did {amount} come in cash?"))))
     assert store.history(1)[-1].note == "Did ₹1,400 come in cash?"
 
 
@@ -283,5 +295,29 @@ def test_your_new_information_is_not_dropped_silently(tmp_path):
     store = new_store(tmp_path)
     for expected in ("needs_you", "waiting_approval"):  # asks once, then writes the standard message
         store.save(replace(store.get(1), state="due"), DUE, "you said", "They have my receipt.")
-        work(store, DUE, client_for(tmp_path, FakeSarvam(READ, ("draft_message", "Pay 5 now"))))
+        work(store, LATE, client_for(tmp_path, FakeSarvam(READ, ("draft_message", "Pay 5 now"))))
         assert store.get(1).state == expected
+
+
+ASKS_FOR_PERSON = "You promised {amount} by {promised_date}. Please give me the name of a person."
+
+
+def test_first_message_does_not_demand_a_person(tmp_path):
+    store, case = run(tmp_path, FakeSarvam(READ, ("draft_message", ASKS_FOR_PERSON), DRAFT))
+    assert case.draft == GOOD
+    store.save(planner.message_sent(case, LATE)[0], LATE, "sent", "x")
+    work(store, date(2027, 1, 2), client_for(tmp_path, FakeSarvam(READ, ("draft_message", ASKS_FOR_PERSON))))
+    assert store.get(1).draft == ASKS_FOR_PERSON  # fine in the second message
+
+
+def test_you_can_ask_for_a_person_in_the_first_message(tmp_path):
+    store = new_store(tmp_path)
+    store.save(replace(store.get(1), state="due"), LATE, "you said", "Ask for a manager.")
+    work(store, LATE, client_for(tmp_path, FakeSarvam(READ, ("draft_message", ASKS_FOR_PERSON))))
+    assert store.get(1).draft == ASKS_FOR_PERSON
+
+
+def test_standard_message_starts_gentle_and_gets_firmer(tmp_path):
+    case = new_store(tmp_path).get(1)
+    assert "person" not in standard_message(case, [], LATE, 1)
+    assert "person" in standard_message(case, [Event(LATE, "sent", "x")], LATE, 1)

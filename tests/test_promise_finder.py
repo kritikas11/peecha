@@ -92,6 +92,51 @@ def test_days_and_hours(kind, number, words, due):
     assert p.due == due
 
 
+@pytest.mark.parametrize("words,kind,number,due", [
+    ("by tomorrow", "days", 1, date(2026, 12, 26)),
+    ("by tomorrow", "none", None, date(2026, 12, 26)),
+    ("kal tak", "date", None, date(2026, 12, 26)),
+    ("कल तक", "days", 1, date(2026, 12, 26)),
+    ("kal subah 10 baje tak", "days", 1, date(2026, 12, 26)),
+    ("by 5 pm tomorrow", "days", 1, date(2026, 12, 26)),
+    ("aaj raat tak", "days", 0, FRIDAY),
+    ("आज", "days", 0, FRIDAY),
+    ("day after tomorrow", "days", 2, date(2026, 12, 27)),
+    ("parso tak", "days", 2, date(2026, 12, 27)),
+    ("परसों तक", "days", 2, date(2026, 12, 27)),
+    ("aaj se 5 din", "days", 5, date(2026, 12, 30)),
+])
+def test_tomorrow_and_kal(words, kind, number, due):
+    message = f"Amazon refund of Rs. 1,499 {words}"
+    [p] = find(item(quote=message, deadline_text=words, deadline_type=kind, deadline_number=number), message=message)
+    assert (p.due, p.to_check) == (due, [])
+
+
+@pytest.mark.parametrize("words,number", [("aaj se teen din", 3), ("kal", 5)])
+def test_unclear_near_days_ask_the_user(words, number):
+    message = f"Amazon refund of Rs. 1,499 {words}"
+    [p] = find(item(quote=message, deadline_text=words, deadline_type="days", deadline_number=number), message=message)
+    assert "Is this date right?" in p.to_check[0]
+
+
+def test_tomorrow_after_something_else_still_asks():
+    message = "Amazon refund tomorrow once we receive the item"
+    [p] = find(item(quote=message, deadline_text="tomorrow", deadline_type="days", deadline_number=1,
+                    waits_for="once we receive the item"), message=message)
+    assert p.due is None and p.to_check
+
+
+@pytest.mark.parametrize("words,due", [
+    ("by 2 January 2027", date(2027, 1, 2)), ("by 2 January", date(2027, 1, 2)), ("Jan 2nd", date(2027, 1, 2)),
+    ("2 जनवरी तक", date(2027, 1, 2)), ("28-Dec-2026", date(2026, 12, 28)), ("by 5 pm on 28 Dec", date(2026, 12, 28)),
+])
+def test_code_reads_a_written_date_even_if_the_ai_gets_the_month_wrong(words, due):
+    message = f"Amazon refund of Rs. 1,499 {words}"
+    [p] = find(item(quote=message, deadline_text=words, deadline_type="date", deadline_number=None,
+                    deadline_date="2027-02-02"), message=message)
+    assert (p.due, p.to_check) == (due, [])
+
+
 def test_date_deadline():
     message = "Amazon refund by 28 Dec"
     [p] = find(item(quote=message, deadline_text="28 Dec", deadline_type="date", deadline_number=None,
