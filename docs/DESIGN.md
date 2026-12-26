@@ -15,6 +15,11 @@ Approved 25 Dec 2026. Changed 26 Dec 2026, see the next section.
 - **The AI never types facts.** It writes blanks such as `{amount}`, and code fills them from that one case.
 - **Closest app: RefundPe** (home page read 26 Dec 2026). It starts when you report a problem, writes the complaint, emails it after approval and reads replies. So those parts are not our USP. Ours is starting at the promise and remembering the date. Do not claim that every other app waits for a complaint.
 - **Added:** at most two messages per level, then escalate. If the AI's drafts fail twice, code writes a standard message.
+- **Update language (27 Dec).** The user chooses English, Hindi or Hinglish. There is no default. The page and the messages to companies stay in English.
+- **Trials have their own finder, planner and states**, so they cannot change how refunds are found. A wrong charge opens a refund case with the proof.
+- **No proof, no claim of proof.** Prism checks a cancellation message before it is saved. A charge from before the cancellation is not called wrong.
+- **Cancel steps** are only for ChatGPT, Gemini and Netflix, read on their help pages on 27 Dec 2026. NPCI's UPI autopay page could not be read, so there are no UPI steps.
+- **Not built:** voice input and the bank statement matcher.
 - **The demo has its own case list**, separate from real cases, with one shared credit limit.
 
 ## Context
@@ -67,7 +72,7 @@ Both are **money with a date attached**, found in a message.
 4. **Check:** the day after the promised date, "Did it arrive?" One tap.
 5. **Chase:** if not, a message is already written. You approve it.
 6. **Reply:** Peecha reads the answer: paid, a new date, a dodge, needs information, or refused. It then plans the next step.
-7. **Done:** a short spoken Hindi summary: "INR 1,499 wapas aa gaya. 2 follow-ups, 9 din."
+7. **Done:** a short update in the language you chose, which can be spoken: "INR 1,499 wapas aa gaya. 2 follow-ups, 9 din."
 
 ## Architecture
 ```

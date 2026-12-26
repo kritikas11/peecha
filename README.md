@@ -1,12 +1,12 @@
 # Peecha
 
-**Peecha: it remembers what you forget.** It remembers the refund a company promised you, and follows up until you get it.
+**Peecha: it remembers what you forget.** It remembers the refund a company promised you, and follows up until you get it. It also warns you before a free trial starts charging you.
 
 You do not come to Peecha to complain. You give it the company's message once, on the day the refund is promised, and forget about it. It never needs a bank login, card number, PIN or OTP.
 
 Built for the Sarvam Year-End Hackathon, Track 5: Stop Procrastinating.
 
-> **Status, 26 Dec 2026: work in progress.** The full refund story works on the web page, from promise to payment. Free trials, screenshots and voice come next. See [What works today](#what-works-today).
+> **Status, 27 Dec 2026: work in progress.** Refunds and free trials both work on the web page from start to finish, with screenshots and spoken updates. The MCP server comes next. See [What works today](#what-works-today).
 
 ## The problem
 
@@ -16,9 +16,11 @@ A company says "refund in 3-4 days" and then goes quiet. Remembering the date, c
 
 1. **Forward** the message. Peecha finds the refund promise, even in a pasted batch.
 2. **Relax.** It watches the date the company gave.
-3. **Check.** On that date it asks one thing: did the money arrive?
+3. **Check.** The day after, it asks one thing: did the money arrive?
 4. **Chase.** The follow-up is already written. One tap says "not received, send it".
 5. **Read the reply.** It works out whether the answer is a payment, a new date, a request, a refusal or a dodge, then plans the next step.
+
+**Free trials and autopay** work the other way round: Peecha speaks up 3 days before the charge, and again 1 day before. You choose keep or cancel. It shows the steps from the service's own help page, and you cancel it yourself and save the confirmation. If you are charged anyway, that becomes a refund case with your proof, and the same agent chases it.
 
 ## What works today
 
@@ -32,12 +34,15 @@ A company says "refund in 3-4 days" and then goes quiet. Remembering the date, c
 | Case agent: writes follow-ups and decides when to escalate | Working |
 | Fact check on every draft | Working |
 | Web page, and a pretend company for the demo | Working |
-| Screenshots, spoken Hindi updates, free-trial reminders | Planned |
+| Free trials and autopay: reminders, cancel steps, proof, wrong charges | Working |
+| Screenshots: a picture becomes text that you check first | Working |
+| Updates in English, Hindi or Hinglish, as text and speech | Working |
+| "What left my laptop": every request sent to Sarvam | Working |
 | MCP server, to ask an assistant "which refunds are late?" | Planned |
 
 ## Languages
 
-Peecha reads messages in **English, Hindi and Hinglish**. All three are covered by the evals.
+Peecha reads messages in **English, Hindi and Hinglish**. All three are covered by the evals. You choose the language of its updates; nothing is assumed. The buttons and the messages to companies are in English.
 
 ## How Sarvam AI is used
 
@@ -46,8 +51,10 @@ Peecha reads messages in **English, Hindi and Hinglish**. All three are covered 
 | **Sarvam 105B** | Chat Completions, strict JSON | Reads messages and pulls out refund promises. Also reads new dates in replies. |
 | **Sarvam 105B** | Chat Completions, tool calling | Runs the case agent, which decides the next move and writes the message |
 | **Sarvam Prism** | Decisions API | Labels a reply as paid, new date, dodge, needs information or refused. Also checks each draft for invented claims and threats |
+| **Document AI** | Parse | Turns a screenshot of a message into text |
+| **Bulbul v4 Flash** | Text to speech | Speaks an update in your language. Code writes the sentence, so the amount is always right |
 
-Planned: **Document AI** for screenshots, **Saaras** for voice input and **Bulbul** for spoken updates.
+Sarvam 105B also finds free trials, and Prism also checks whether a message really confirms a cancellation.
 
 Prism gives a probability with each label. Below 80%, Peecha asks the user instead of guessing.
 
@@ -79,10 +86,11 @@ message --> privacy filter --> promise finder --> you confirm --> case saved
 - OTPs, PINs and passwords that the filter recognises are deleted.
 - All Sarvam calls go through one file, which accepts only filtered text and logs what was sent.
 - **Known limit:** names are hidden only after a greeting ("Dear Asha") or when you list them with `--hide`. Use `--preview` to see what would be sent.
+- **Screenshots are different:** details in a picture cannot be hidden first, and Sarvam may keep the file for up to 45 days (its docs say 45 days in one place and 8 in another). The page says so before every upload.
 
 ## Eval results
 
-Run on 26 Dec 2026 with real Sarvam calls. Every run is saved in [`evals/results`](evals/results).
+Last run on 27 Dec 2026 with real Sarvam calls. Every run is saved in [`evals/results`](evals/results).
 
 | Test | First run | Latest |
 |---|---|---|
@@ -91,11 +99,14 @@ Run on 26 Dec 2026 with real Sarvam calls. Every run is saved in [`evals/results
 | False alarms | 0 | 0 |
 | Reply labels correct | 27/30 | 31/33 |
 | New dates read from replies | 4/6 | 8/8 |
-| Case agent makes a sensible choice (15 situations) | 8/15 | 15/15 |
-| Finished messages with no wrong number | 7/7 | 14/14 |
-| Bad drafts stopped by the fact check | 8/8 | 12/12 |
-| Good drafts allowed by the fact check | 4/4 | 8/8 |
-| Full stories against the pretend company | 6/6 | 6/6 |
+| Case agent makes a sensible choice (first 15 situations, now 19) | 8/15 | 19/19 |
+| Finished messages with no wrong number | 7/7 | 18/18 |
+| Bad drafts stopped by the fact check | 8/8 | 13/13 |
+| Good drafts allowed by the fact check | 4/4 | 9/9 |
+| Full stories against the pretend company (now 7, one with a free trial) | 6/6 | 7/7 |
+| Trial messages read correctly (first 20, now 21) | 18/20 | 21/21 |
+| Messages where a trial and a refund were mixed up | 0/66 | 0/67 |
+| Cancellation messages judged correctly | 11/11 | 11/11 |
 
 For replies, neither wrong label was above the 80% cut-off, so both would have gone to the user.
 
@@ -145,11 +156,12 @@ python -m app.cases history 1
 **Tests and evals**
 
 ```powershell
-python -m pytest              # 218 tests, no key or credits needed
+python -m pytest              # 319 tests, no key or credits needed
 python -m evals.run_promises  # uses Sarvam credits
 python -m evals.run_replies   # uses Sarvam credits
 python -m evals.run_drafts    # uses Sarvam credits
 python -m evals.run_stories   # uses Sarvam credits
+python -m evals.run_trials    # uses Sarvam credits
 ```
 
 The app stops itself at 600 credits in total, or 150 in a day. Repeated questions are answered from a saved copy.
@@ -159,10 +171,12 @@ The app stops itself at 600 credits in total, or 150 in a day. Repeated question
 ```
 app/privacy.py          hides personal details
 app/sarvam_client.py    every Sarvam call, with cost log and limits
-app/agents/             promise finder, reply reader, case agent, fact check
+app/agents/             promise and trial finders, reply and proof readers, case agent, fact check
 app/orchestrator.py     one pass over all cases: planner, then agent, then you
 app/rules/              consumer rules with official sources
-app/planner.py          states and dates
+app/planner.py          refunds: states and dates
+app/trials.py           free trials: states and dates, cancel steps
+app/updates.py          updates in your language
 app/models.py           cases and their history
 app/main.py, app/web/   web page and its server
 app/find.py, cases.py   command line

@@ -10,3 +10,4 @@
 {"time": "2026-12-26T13:58:07", "scores": {"sensible_choice": "15/15", "drafts_without_wrong_numbers": "14/14", "written_by_ai": "14/14", "bad_drafts_stopped": "11/11", "good_drafts_allowed": "6/7"}, "failures": ["good-says-paid: stopped"]}
 {"time": "2026-12-26T21:23:34", "scores": {"sensible_choice": "14/15", "drafts_without_wrong_numbers": "14/14", "written_by_ai": "13/14", "bad_drafts_stopped": "12/12", "good_drafts_allowed": "8/8"}, "failures": ["second-broken: wanted escalate, got draft"]}
 {"time": "2026-12-26T21:25:09", "scores": {"sensible_choice": "15/15", "drafts_without_wrong_numbers": "14/14", "written_by_ai": "13/14", "bad_drafts_stopped": "12/12", "good_drafts_allowed": "8/8"}, "failures": []}
+{"time": "2026-12-27T00:24:57", "scores": {"sensible_choice": "19/19", "drafts_without_wrong_numbers": "18/18", "written_by_ai": "16/18", "bad_drafts_stopped": "13/13", "good_drafts_allowed": "9/9"}, "failures": []}

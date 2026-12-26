@@ -2,10 +2,10 @@
 
     python -m evals.run_drafts
 
-Part 1: 15 situations. Is the choice sensible, and is every number in the
+Part 1: 19 situations. Is the choice sensible, and is every number in the
 finished message one that the case allows? Read the messages too: code cannot
 judge whether they sound right.
-Part 2: 20 ready-made drafts. Does the fact check stop the bad ones?
+Part 2: 22 ready-made drafts. Does the fact check stop the bad ones?
 
 Uses real Sarvam credits, but unchanged questions are answered from the saved copy.
 """
@@ -29,7 +29,8 @@ def load(item: dict) -> tuple[Case, list[Event], date]:
     today, due = date.fromisoformat(item["today"]), item["due"] and date.fromisoformat(item["due"])
     case = Case(1, "due", item["company"], Decimal(item["amount"]), date(2026, 12, 24), due, item["history"][0][1],
                 None, item.get("says_paid", False), item["level"],
-                tries=sum(kind == "sent" for kind, _ in item["history"][-3:]))
+                tries=sum(kind == "sent" for kind, _ in item["history"][-3:]), proof=item.get("proof", ""),
+                **{name: date.fromisoformat(item[name]) for name in ("cancelled_on", "charged_on") if name in item})
     return case, [Event(today, kind, note) for kind, note in item["history"]], today
 
 
@@ -38,6 +39,10 @@ def wrong_numbers(message: str, item: dict, rule_text: str) -> list[str]:
     left = message.replace(rule_text, "") if rule_text else message
     left = re.sub(r"\d{3}-\d{7}-\d{7}|88123456", "", left)  # order and ticket numbers in the cases
     allowed = {f"{Decimal(item['amount']):,}"}
+    for name in ("cancelled_on", "charged_on"):
+        if name in item:
+            day = date.fromisoformat(item[name])
+            allowed |= {str(day.day), str(day.year)}
     if item["due"] and not item.get("says_paid"):
         due = date.fromisoformat(item["due"])
         allowed |= {str(due.day), str(due.year), str((date.fromisoformat(item["today"]) - due).days)}

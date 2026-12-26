@@ -6,7 +6,7 @@ decide whether it is sent. Nothing in this file can send a message.
 
 from datetime import date
 
-from app import planner
+from app import planner, trials
 from app.agents.case_agent import TOP_LEVEL, decide, find_rule
 from app.agents.fact_check import blanks_for, fill
 from app.models import Case, CaseStore
@@ -18,12 +18,22 @@ LAST_STEP = (
 )
 
 
+def run_day(store: CaseStore, today: date) -> None:
+    """Move every case to today. Refunds are checked after their date, trials before it. Free: no AI."""
+    planner.run_day(store, today)
+    for case in store.all():
+        if case.kind == "trial":
+            updated, note = trials.new_day(case, today)
+            if updated != case:
+                store.save(updated, today, "reminder", note)
+
+
 def work(store: CaseStore, today: date, client: SarvamClient, known_names: tuple[str, ...] = ()) -> list[Case]:
     """Check the dates, then prepare whatever is needed. Returns the cases the agent worked on.
 
     If Sarvam fails or a limit is reached, the case stays as it was and is tried next time.
     """
-    planner.run_day(store, today)
+    run_day(store, today)
     done = []
     for case in store.all():
         if case.state not in planner.AGENT_STATES:

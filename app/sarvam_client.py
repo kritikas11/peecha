@@ -4,10 +4,13 @@ Every call: accepts masked text only, reserves its worst-case cost, is refused
 if that would pass a limit, and is logged with exactly what was sent.
 """
 
+import base64
 import hashlib
 import json
 import os
+import re
 import sqlite3
+import time
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
@@ -27,6 +30,11 @@ CHAT_MODEL = "sarvam-105b"
 INPUT_PRICE, OUTPUT_PRICE = 10.0, 25.0
 DECISION_MODEL = "sarvam-prism"
 DECISION_PRICE = 4.0  # input only; it writes nothing. Checked 26 Dec 2026.
+VOICE_MODEL = "bulbul:v4-flash"
+VOICE_PRICE = 2.0  # INR per 1,000 characters. Checked 27 Dec 2026.
+SCREENSHOT_MODEL = "document-ai parse"
+SCREENSHOT_PRICE = 0.5  # INR per page. Checked 27 Dec 2026.
+SCREENSHOT_WAIT = 90  # seconds
 GST = 1.18
 
 
@@ -117,6 +125,12 @@ class Ledger:
         with closing(self._open()) as db:
             db.execute("UPDATE calls SET status = ?, cost = COALESCE(?, cost) WHERE id = ?", (status, cost, call_id))
 
+    def recent(self, count: int = 200) -> list[dict]:
+        """What left the laptop, newest first."""
+        with closing(self._open()) as db:
+            rows = db.execute("SELECT time, purpose, model, sent, cost, status FROM calls ORDER BY id DESC LIMIT ?", (count,))
+            return [dict(zip(("time", "purpose", "model", "sent", "cost", "status"), row)) for row in rows]
+
     def saved_answer(self, key: str) -> str | None:
         with closing(self._open()) as db:
             row = db.execute("SELECT answer FROM answers WHERE key = ?", (key,)).fetchone()
@@ -170,6 +184,63 @@ class SarvamClient:
                 429: "Sarvam is busy or we are calling too fast. Try again in a minute.",
             }
             raise SarvamProblem(reasons.get(code, f"Sarvam call failed ({code or type(error).__name__}).")) from error
+
+    def speak(self, text: MaskedText, language: str, voice: str) -> bytes:
+        """Turn a short update into speech with Bulbul. Returns WAV audio."""
+        if not isinstance(text, MaskedText):
+            raise TypeError("Text must go through app.privacy.mask() before it can be sent.")
+        request = {
+            "text": text.text, "language_code": language, "speaker": voice, "model": VOICE_MODEL,
+            "enable_preprocessing": True,  # reads amounts and dates as words
+        }
+        key = hashlib.sha256(json.dumps(request, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        if (saved := self.ledger.saved_answer(key)) is not None:
+            return base64.b64decode(saved)
+
+        sdk = self._connect()
+        cost = len(text.text) * VOICE_PRICE / 1000 * GST
+        call_id = self.ledger.reserve("speak", VOICE_MODEL, text.text, cost)
+        response = self._run(call_id, sdk.text_to_speech.convert, request)
+        audio = "".join(response.audios or [])
+        if not audio:
+            self.ledger.settle(call_id, "unusable answer", cost)
+            raise UnusableAnswer("Sarvam sent no sound.")
+        self.ledger.settle(call_id, "ok", cost)
+        self.ledger.save_answer(key, audio)
+        return base64.b64decode(audio)
+
+    def read_screenshot(self, picture: bytes, kind: str) -> str:
+        """Turn one picture into text with Document AI.
+
+        The only call that sends something unmasked: details inside a picture
+        cannot be hidden first. The page warns the user before every upload.
+        """
+        if kind not in ("png", "jpeg"):
+            raise ValueError("Please choose a PNG or JPG picture.")
+        sdk = self._connect()
+        cost = SCREENSHOT_PRICE * GST
+        sent = f"One screenshot ({len(picture) // 1024 + 1} KB). It was sent as it is: details in a picture cannot be hidden."
+        call_id = self.ledger.reserve("read_screenshot", SCREENSHOT_MODEL, sent, cost)
+        job = self._run(call_id, sdk.doc_ai.parse, {
+            "file": [(f"screenshot.{kind}", picture, f"image/{kind}")], "language": "hi-IN", "output_format": "md",
+        })  # hi-IN reads the English in a message too
+        deadline = time.monotonic() + SCREENSHOT_WAIT
+        while True:
+            status = self._run(call_id, sdk.doc_ai.get_status, {"job_id": job.job_id}).status
+            if status in ("completed", "partially_completed"):
+                break
+            if status in ("failed", "rejected") or time.monotonic() > deadline:
+                self.ledger.settle(call_id, f"failed ({status})", cost)
+                raise SarvamProblem("Sarvam could not read this picture. Try a clearer one, or paste the text instead.")
+            time.sleep(1.5)
+        result = self._run(call_id, sdk.doc_ai.get_results, {"job_id": job.job_id})
+        self.ledger.settle(call_id, "ok", cost)
+        blocks = [block for document in result.documents for page in document.pages
+                  for block in sorted(page.blocks, key=lambda block: block.reading_order or 0)]
+        text = "\n\n".join(re.sub(r"<[^>]+>", " ", block.text or "").strip() for block in blocks)
+        if not text.strip():
+            raise UnusableAnswer("I found no text in this picture.")
+        return text.strip()
 
     def ask_json(
         self, purpose: str, instructions: str, user_text: MaskedText, schema: dict, max_tokens: int = 4000

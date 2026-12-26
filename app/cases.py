@@ -20,11 +20,11 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from app import planner
+from app import planner, trials
 from app.agents.case_agent import LEVELS, find_rule
 from app.agents.reply_reader import read_reply
 from app.models import Case, CaseStore
-from app.orchestrator import finished_message, work
+from app.orchestrator import finished_message, run_day, work
 from app.privacy import mask
 from app.sarvam_client import DB_PATH, CreditLimitReached, SarvamClient, SarvamProblem
 
@@ -40,7 +40,8 @@ def without_secrets(text: str) -> str:
 def show(case: Case, store: CaseStore, today: date) -> None:
     amount = "amount unknown" if case.amount is None else f"INR {case.amount:,}"
     print(f"{case.id}. {case.company or 'Unknown company'} | {amount} | {case.state}")
-    print(f"   {planner.NEXT_STEP[case.state]}" + (f" Next check: {case.check_on}" if case.check_on else ""))
+    next_step = (trials if case.kind == "trial" else planner).NEXT_STEP[case.state]
+    print(f"   {next_step}" + (f" Next check: {case.check_on}" if case.check_on else ""))
     if case.state == "needs_you":
         print(f"   {store.history(case.id)[-1].note}")
     if case.draft:
@@ -96,7 +97,7 @@ def main() -> int:
         if args.action == "work":
             work(store, args.today, SarvamClient(), tuple(args.hide))
         else:
-            planner.run_day(store, args.today)
+            run_day(store, args.today)
         if args.action == "history":
             for event in store.history(args.case):
                 print(f"{event.day}  {event.kind}: {event.note}")

@@ -50,5 +50,18 @@ ol { margin: .5rem 0 0; padding-left: 0; list-style: none; }
 ol li { padding: .45rem 0; border-top: 1px solid var(--line); }
 ol .when { display: block; font-size: .85rem; color: var(--soft); }
 pre { white-space: pre-wrap; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: .8rem; font-size: .9rem; }
+.side { text-align: right; }
+.side select { width: auto; padding: .3rem .5rem; margin-left: .4rem; }
+.ask { background: var(--card); border: 2px solid var(--green); border-radius: 12px; padding: 1rem 1.1rem; margin-bottom: 1rem; }
+.ask p { margin: 0 0 .6rem; }
+.update { display: flex; justify-content: space-between; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.update p { flex: 1 1 16rem; }
+.warn { background: var(--amber); border: 1px solid var(--amber-line); border-radius: 8px; padding: .6rem .8rem; }
+.steps p { margin: .2rem 0; }
+.steps ul { margin: .3rem 0; padding-left: 1.2rem; }
+.sent-meta { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; color: var(--soft); font-size: .9rem; }
+details + .row { margin-top: .8rem; }
+.card h3 { margin: 0; }
+@media (max-width: 34rem) { .side { text-align: left; } .side select { margin-left: .2rem; } }
 footer { margin-top: 2.5rem; color: var(--soft); font-size: .9rem; }
 a { color: var(--green); }

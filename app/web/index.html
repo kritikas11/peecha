@@ -12,8 +12,16 @@
     <h1>Peecha</h1>
     <p class="tagline">It remembers what you forget.</p>
   </div>
-  <p id="date" class="date"></p>
+  <div class="side">
+    <p id="date" class="date"></p>
+    <label id="language-label" hidden>Updates in <select id="language"></select></label>
+  </div>
 </header>
+
+<section id="ask-language" class="ask" hidden>
+  <p><strong>Which language do you want your updates in?</strong> You can change it any time.</p>
+  <div id="language-buttons" class="row"></div>
+</section>
 
 <section id="demo" class="demo" hidden aria-label="Demo controls">
   <p><strong>Demo.</strong> Pretend days, pretend companies. Nothing is sent to anyone real.</p>
@@ -27,19 +35,27 @@
 
 <main>
   <section id="needs" hidden>
-    <h2>Needs one tap from you</h2>
+    <h2>Needs you</h2>
     <div id="needs-list"></div>
   </section>
 
   <section class="paste">
     <h2>Paste your messages</h2>
-    <p class="hint">One or many, in English, Hindi or Hinglish. Peecha picks out the refund promises. Never paste an OTP or PIN.</p>
+    <p class="hint">One or many, in English, Hindi or Hinglish. Peecha picks out refund promises and free trials. Never paste an OTP or PIN.</p>
     <textarea id="text" rows="6" aria-label="Your messages"></textarea>
     <div class="row">
       <button id="find" class="strong">Find promises</button>
       <button id="sample" hidden>Use 15 sample messages</button>
       <button id="preview" class="quiet">See what gets sent to the AI</button>
     </div>
+    <details id="picture-box">
+      <summary>Use a screenshot instead</summary>
+      <p class="warn"><strong>Pasting text is more private.</strong> A picture goes to Sarvam as it is: names, phone numbers and anything else in it cannot be hidden first, and Sarvam may keep it for up to 45 days. Crop it to only the message, and never use one that shows an OTP or PIN.</p>
+      <div class="row">
+        <input id="picture" type="file" accept="image/png,image/jpeg" aria-label="Screenshot of a message">
+        <button id="read-picture">Send picture and read it</button>
+      </div>
+    </details>
     <pre id="preview-text" hidden></pre>
     <div id="found"></div>
     <details>
@@ -60,7 +76,7 @@
   </section>
 </main>
 
-<footer><p id="credits"></p></footer>
+<footer><p id="credits"></p><p><a href="/left">What left my laptop</a></p></footer>
 <script src="/app.js"></script>
 </body>
 </html>

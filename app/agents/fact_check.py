@@ -33,7 +33,7 @@ _LINK = re.compile(r"https?:|www\.|@", re.I)
 _LAST_REPLY = re.compile(r"\byour (?:last|latest|previous|recent) (?:reply|response|answer|message)\b", re.I)
 _SILENCE = re.compile(r"(?:not|n't|never)(?: \w+)? (?:answered|replied|responded)|no (?:reply|response|answer)\b", re.I)
 _TO_COMPANY = re.compile(
-    r"\byou (?:have |had |also |now |already |still )*(?:promised|told|said|gave|rejected|refused|answered|not|replied)\b"
+    r"\byou (?:have |had |also |now |already |still )*(?:promised|charged|told|said|gave|rejected|refused|answered|not|replied)\b"
     r"|\byour (?:last|latest|second|own|promise|grievance|support|company)\b", re.I)
 _WRONG_VOICE = re.compile(r"\bthe customer(?:'s)?\b(?! (?:support|service|care))", re.I)
 
@@ -64,6 +64,9 @@ def blanks_for(case: Case, today: date, rule: str = "") -> dict[str, str]:
         late = (today - case.due).days
         if late > 0:
             values["days_late"] = f"{late} day{'s' if late > 1 else ''}"
+    if case.cancelled_on and case.charged_on:
+        values["cancelled_date"] = f"{case.cancelled_on.day} {case.cancelled_on:%B %Y}"
+        values["charged_date"] = f"{case.charged_on.day} {case.charged_on:%B %Y}"
     if rule:
         values["rule"] = rule
     return values
@@ -89,7 +92,9 @@ def problems_in(
     unknown = sorted(set(BLANK.findall(template)) - set(values))
     if unknown:
         problems.append(f"These blanks do not exist for this case: {', '.join(unknown)}.")
-    for needed in ("amount", "promised_date"):
+    # A wrong charge has no promise yet, so the cancellation date is what makes the claim.
+    claim = "promised_date" if "promised_date" in values else "cancelled_date"
+    for needed in ("amount", claim):
         if needed in values and "{" + needed + "}" not in template:
             problems.append("The message must include {" + needed + "}.")
     # A right number can still be used wrongly, such as "no answer in {days_late}".

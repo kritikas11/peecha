@@ -1,4 +1,4 @@
-"""The facts Peecha keeps about a refund, and where they are saved."""
+"""The facts Peecha keeps about a refund or a free trial, and where they are saved."""
 
 import sqlite3
 from contextlib import closing
@@ -26,7 +26,7 @@ class Case:
     company: str
     amount: Decimal | None
     message_date: date
-    due: date | None  # the date the COMPANY promised; follow-ups quote it
+    due: date | None  # refund: the date the COMPANY promised. Trial: the day it will charge you
     quote: str
     check_on: date | None  # when Peecha looks at the case next
     says_paid: bool = False  # the company claims it already paid, so `due` is not a promise
@@ -34,6 +34,11 @@ class Case:
     draft: str = ""  # waiting for your approval; still has blanks such as {amount}
     draft_level: int = 0
     tries: int = 0  # messages already sent to the current level
+    kind: str = "refund"  # or "trial"
+    proof: str = ""  # the message that confirms a cancellation
+    # On a refund case, these two mean: charged after cancelling, so nobody promised this refund.
+    cancelled_on: date | None = None
+    charged_on: date | None = None
 
 
 @dataclass(frozen=True)
@@ -68,14 +73,17 @@ class CaseStore:
                 db.execute("ALTER TABLE cases ADD COLUMN check_on TEXT")
                 db.execute("UPDATE cases SET check_on = due")
             columns = [row[1] for row in db.execute("PRAGMA table_info(cases)")]
-            for name, kind in (("level", "INTEGER"), ("draft", "TEXT"), ("draft_level", "INTEGER"), ("tries", "INTEGER")):
+            for name, kind in (
+                ("level", "INTEGER"), ("draft", "TEXT"), ("draft_level", "INTEGER"), ("tries", "INTEGER"),
+                ("proof", "TEXT"), ("cancelled_on", "TEXT"), ("charged_on", "TEXT"),
+            ):
                 if name not in columns:
                     default = "''" if kind == "TEXT" else "0"
                     db.execute(f"ALTER TABLE cases ADD COLUMN {name} {kind} NOT NULL DEFAULT {default}")
             # Older versions checked on the promised day itself, before it was over.
             db.execute(
                 "UPDATE cases SET check_on = date(due, '+1 day')"
-                " WHERE check_on = due AND says_paid = 0 AND state IN ('watching', 'promised_again')"
+                " WHERE check_on = due AND says_paid = 0 AND kind = 'refund' AND state IN ('watching', 'promised_again')"
             )
             db.execute(
                 "CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, case_id INTEGER, day TEXT,"
@@ -113,6 +121,32 @@ class CaseStore:
             self._log(db, case_id, message_date, "promise", promise.quote)
             return case_id
 
+    def add_trial(self, company: str, amount: Decimal | None, charge_day: date, quote: str, check_on: date,
+                  message_date: date) -> int:
+        with closing(sqlite3.connect(self.path)) as db, db:
+            case_id = db.execute(
+                "INSERT INTO cases (kind, state, company, amount, message_date, due, quote, says_paid, check_on)"
+                " VALUES ('trial', 'watching', ?, ?, ?, ?, ?, 0, ?)",
+                (company, None if amount is None else str(amount), message_date.isoformat(), charge_day.isoformat(),
+                 quote, check_on.isoformat()),
+            ).lastrowid
+            self._log(db, case_id, message_date, "trial", quote)
+            return case_id
+
+    def add_wrong_charge(self, trial: Case, amount: Decimal, charged_on: date, today: date) -> int:
+        """A trial that charged you after you cancelled becomes a refund case, with the proof."""
+        with closing(sqlite3.connect(self.path)) as db, db:
+            case_id = db.execute(
+                "INSERT INTO cases (kind, state, company, amount, message_date, quote, says_paid, proof,"
+                " cancelled_on, charged_on) VALUES ('refund', 'due', ?, ?, ?, '', 0, ?, ?, ?)",
+                (trial.company, str(amount), today.isoformat(), trial.proof, trial.cancelled_on.isoformat(),
+                 charged_on.isoformat()),
+            ).lastrowid
+            self._log(db, case_id, today, "charge",
+                      f"The subscription was cancelled on {trial.cancelled_on}, but {trial.company} charged ₹{amount:,}"
+                      f" on {charged_on}.")
+            return case_id
+
     @staticmethod
     def _log(db: sqlite3.Connection, case_id: int, day: date, kind: str, note: str) -> None:
         db.execute(
@@ -123,12 +157,12 @@ class CaseStore:
         with closing(sqlite3.connect(self.path)) as db:
             rows = db.execute(
                 "SELECT id, state, company, amount, message_date, due, quote, check_on, says_paid,"
-                " level, draft, draft_level, tries FROM cases ORDER BY id"
+                " level, draft, draft_level, tries, kind, proof, cancelled_on, charged_on FROM cases ORDER BY id"
             ).fetchall()
         return [
             Case(
                 r[0], r[1], r[2], None if r[3] is None else Decimal(r[3]), _day(r[4]), _day(r[5]), r[6], _day(r[7]),
-                bool(r[8]), *r[9:],
+                bool(r[8]), *r[9:15], _day(r[15]), _day(r[16]),
             )
             for r in rows
         ]
@@ -144,7 +178,7 @@ class CaseStore:
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute(
                 "UPDATE cases SET state = ?, company = ?, amount = ?, due = ?, quote = ?, check_on = ?, says_paid = ?,"
-                " level = ?, draft = ?, draft_level = ?, tries = ? WHERE id = ?",
+                " level = ?, draft = ?, draft_level = ?, tries = ?, proof = ?, cancelled_on = ? WHERE id = ?",
                 (
                     case.state,
                     case.company,
@@ -157,6 +191,8 @@ class CaseStore:
                     case.draft,
                     case.draft_level,
                     case.tries,
+                    case.proof,
+                    case.cancelled_on.isoformat() if case.cancelled_on else "",
                     case.id,
                 ),
             )

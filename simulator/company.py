@@ -62,6 +62,11 @@ def assign(store: CaseStore, case_id: int, personality: str) -> None:
     store.set_setting(f"company:{case_id}", json.dumps({"personality": personality}))
 
 
+def follow(store: CaseStore, trial_id: int, refund_id: int) -> None:
+    """A wrong charge is answered by the same pretend company."""
+    assign(store, refund_id, _company(store, trial_id).get("personality", "bot_loop"))
+
+
 def _company(store: CaseStore, case_id: int) -> dict:
     return json.loads(store.setting(f"company:{case_id}", "{}"))
 

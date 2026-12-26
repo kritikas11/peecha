@@ -14,17 +14,21 @@ import threading
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
+from typing import Literal
 
 import uvicorn
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app import planner
+from app import planner, trials, updates
 from app.agents.case_agent import LEVELS, find_rule
 from app.agents.promise_finder import find_promises
+from app.agents.proof_reader import amount_charged, confirms_cancellation
 from app.agents.reply_reader import read_reply
+from app.agents.trial_finder import find_trials
 from app.models import Case, CaseStore, Promise
 from app.orchestrator import finished_message, work
 from app.privacy import mask
@@ -36,6 +40,8 @@ DEMO_DB = DB_PATH.with_name("demo.db")
 DEMO_START = date(2026, 12, 25)
 CHECK_EVERY = 30 * 60  # seconds
 MAX_SKIP = 60  # days
+MAX_PICTURE = 5 * 1024 * 1024
+PICTURES = {b"\x89PNG\r\n\x1a\n": "png", b"\xff\xd8\xff": "jpeg"}  # how each file type begins
 
 
 class FindRequest(BaseModel):
@@ -51,6 +57,7 @@ class NewCase(BaseModel):
     says_paid: bool = False
     day: date | None = None
     personality: str = "bot_loop"
+    kind: Literal["refund", "trial"] = "refund"
 
 
 class Step(BaseModel):
@@ -67,6 +74,10 @@ class Skip(BaseModel):
 
 class Names(BaseModel):
     names: list[str] = Field(max_length=20)
+
+
+class Language(BaseModel):
+    language: Literal["en", "hi", "hinglish"]
 
 
 def without_secrets(text: str) -> str:
@@ -90,6 +101,11 @@ class Desk:
     def names(self) -> tuple[str, ...]:
         return tuple(json.loads(self.store.setting("names", "[]")))
 
+    @property
+    def language(self) -> str:
+        """Empty until you choose. There is no default."""
+        return self.store.setting("language")
+
     def check(self) -> None:
         with self.lock:
             work(self.store, self.today, self.client, self.names)
@@ -97,12 +113,24 @@ class Desk:
     def show(self, case: Case) -> dict:
         history = self.store.history(case.id)
         rule = find_rule(case.company)
+        trial = case.kind == "trial"
+        steps = trials.cancel_steps(case.company) if case.state == "cancelling" else None
         return {
             "id": case.id,
+            "kind": case.kind,
+            "update": updates.update(case, history, self.today, self.language) if self.language else "",
+            "finished": case.state in (trials.FINISHED if trial else planner.FINISHED),
+            "asks_you": case.state in (trials.ASKS_YOU if trial else ("waiting_approval", "needs_you")),
+            "steps": steps,
+            "reminder": history[-1].note if trial and history[-1].kind == "reminder" else "",
+            "proof": case.proof,
+            "wrong_charge": not trial and case.cancelled_on is not None,
+            "cancelled_on": case.cancelled_on and case.cancelled_on.isoformat(),
+            "charged_on": case.charged_on and case.charged_on.isoformat(),
             "company": case.company,
             "amount": None if case.amount is None else f"₹{case.amount:,}",
             "state": case.state,
-            "next": planner.NEXT_STEP[case.state],
+            "next": (trials if trial else planner).NEXT_STEP[case.state],
             "due": case.due and case.due.isoformat(),
             "check_on": case.check_on and case.check_on.isoformat(),
             "says_paid": case.says_paid,
@@ -112,7 +140,8 @@ class Desk:
             "to_helpline": case.draft_level == max(LEVELS),
             "rule_source": rule["source"] if rule and "{rule}" in case.draft else "",
             "question": history[-1].note if case.state == "needs_you" else "",
-            "needs_date": case.state == "needs_you" and case.due is None and case.level == 0,
+            "needs_date": case.state == "needs_you" and case.due is None and case.level == 0
+            and not case.cancelled_on,
             "money_in": self.demo and company.money_is_in(self.store, case.id, self.today),
             "history": [{"day": e.day.isoformat(), "kind": e.kind, "note": e.note} for e in history],
         }
@@ -124,6 +153,8 @@ class Desk:
                 "demo": self.demo,
                 "today": self.today.isoformat(),
                 "names": self.names,
+                "language": self.language,
+                "languages": updates.LANGUAGES,
                 "cases": [self.show(case) for case in self.store.all()],
                 "credits": {"used": round(total, 2), "limit": self.client.ledger.total, "today": round(today, 2)},
                 "personalities": company.PERSONALITIES if self.demo else {},
@@ -143,16 +174,79 @@ class Desk:
             for p in promises
         ]
 
+    def find_trials(self, wanted: FindRequest) -> list[dict]:
+        return [
+            {
+                "company": t.company,
+                "amount": None if t.amount is None else str(t.amount),
+                "due": t.due and t.due.isoformat(),
+                "quote": t.quote,
+                "to_check": t.to_check,
+            }
+            for t in find_trials(wanted.text, wanted.day or self.today, self.client, self.names)
+        ]
+
     def add(self, new: NewCase) -> None:
         with self.lock:
+            if new.kind == "trial":
+                if new.due is None:
+                    raise planner.NotAllowed("When will it charge you? Please add the date.")
+                case_id = self.store.add_trial(new.company.strip(), new.amount, new.due, without_secrets(new.quote),
+                                               trials.first_reminder(new.due, self.today), new.day or self.today)
+                if self.demo:
+                    company.assign(self.store, case_id, new.personality)
+                return
             promise = Promise(new.company.strip(), new.amount, new.due, without_secrets(new.quote), new.says_paid)
             case_id = self.store.add_refund(promise, new.day or self.today)
             if self.demo:
                 company.assign(self.store, case_id, new.personality)
 
+    def trial_step(self, case: Case, action: str, step: Step) -> None:
+        today, text = self.today, without_secrets(step.text)
+        if action == "keep":
+            kind, (updated, note) = "you said", trials.keep(case)
+        elif action == "cancel":
+            kind, (updated, note) = "you said", trials.cancel(case, today)
+        elif action == "proof" and text:
+            updated, note = trials.cancelled(case, today, text)  # checked first, so a wrong step costs nothing
+            if not confirms_cancellation(step.text, self.client, self.names):
+                raise planner.NotAllowed("I am not sure this message says it is cancelled, so I did not save it. "
+                                         "Check the message, or choose \"I cancelled it, but have no message\".")
+            kind = "proof"
+        elif action == "no_proof":
+            kind, (updated, note) = "you said", trials.cancelled(case, today)
+        elif action == "not_charged":
+            kind, (updated, note) = "you said", trials.not_charged(case)
+        elif action == "charged":
+            charged_on = step.day or today
+            updated, note = trials.charged(case, charged_on, today)
+            amount = step.amount or amount_charged(text)
+            if amount is None:
+                raise planner.NotAllowed("How much did they take? Please type the amount.")
+            self.store.save(updated, today, "charge", f"{note} They wrote: {text}" if text else note)
+            new_id = self.store.add_wrong_charge(case, amount, charged_on, today)
+            if self.demo:
+                company.follow(self.store, case.id, new_id)
+            self.check()
+            return
+        elif action == "close":
+            kind, (updated, note) = "closed", trials.close(case)
+        else:
+            raise planner.NotAllowed("Something is missing. Please fill in the box first.")
+        self.store.save(updated, today, kind, note)
+
+    def speak(self, case_id: int) -> bytes:
+        if not self.language:
+            raise planner.NotAllowed("Choose a language for your updates first.")
+        with self.lock:
+            case, history = self.store.get(case_id), self.store.history(case_id)
+        return updates.speak(case, history, self.today, self.language, self.client, self.names)
+
     def step(self, case_id: int, action: str, step: Step) -> None:
         with self.lock:
             case, today = self.store.get(case_id), self.today
+            if case.kind == "trial":
+                return self.trial_step(case, action, step)
             if action == "send":
                 message = finished_message(case, today) if case.draft else ""
                 updated, note = planner.message_sent(case, today)
@@ -186,9 +280,14 @@ class Desk:
                 self.store.set_setting("today", (self.today + timedelta(days=1)).isoformat())
                 company.deliver_replies(self.store, self.today, self.client)
                 self.check()
-                waiting = [c for c in self.store.all() if c.state in ("waiting_approval", "needs_you")]
-                if skip.until_needed and any(before[case.id] != case.state for case in waiting):
+                if skip.until_needed and any(self.just_asked(case, before[case.id]) for case in self.store.all()):
                     break
+
+    def just_asked(self, case: Case, before: str) -> bool:
+        if case.kind == "trial":  # a second reminder does not change the state
+            last = self.store.history(case.id)[-1]
+            return case.state in trials.ASKS_YOU and last.kind == "reminder" and last.day == self.today
+        return case.state in ("waiting_approval", "needs_you") and case.state != before
 
 
 def make_app(desk: Desk) -> FastAPI:
@@ -203,7 +302,7 @@ def make_app(desk: Desk) -> FastAPI:
             return JSONResponse({"error": "This request did not come from the Peecha page."}, 403)
         response = await call_next(request)
         response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'"
+            "default-src 'self'; style-src 'self'; script-src 'self'; media-src 'self' blob:; frame-ancestors 'none'"
         )
         response.headers["Cache-Control"] = "no-store"
         return response
@@ -214,12 +313,21 @@ def make_app(desk: Desk) -> FastAPI:
     for kind in (planner.NotAllowed, KeyError, ValueError, CreditLimitReached, SarvamProblem):
         app.add_exception_handler(kind, explain)
 
-    for name in ("app.js", "style.css"):
+    for name in ("app.js", "left.js", "style.css"):
         app.add_api_route(f"/{name}", lambda name=name: FileResponse(WEB / name), include_in_schema=False)
 
     @app.get("/")
     def page():
         return FileResponse(WEB / "index.html")
+
+    @app.get("/left")
+    def left_page():
+        return FileResponse(WEB / "left.html")
+
+    @app.get("/api/left")
+    def left():
+        """What left my laptop. Private details were hidden before it was sent, and before it was saved here."""
+        return {"calls": desk.client.ledger.recent()}
 
     @app.get("/api/state")
     def state():
@@ -235,7 +343,7 @@ def make_app(desk: Desk) -> FastAPI:
 
     @app.post("/api/find")
     def find(wanted: FindRequest):
-        return {"promises": desk.find(wanted)}
+        return {"promises": desk.find(wanted), "trials": desk.find_trials(wanted)}
 
     @app.post("/api/cases")
     def add(new: NewCase):
@@ -246,6 +354,27 @@ def make_app(desk: Desk) -> FastAPI:
     @app.post("/api/cases/{case_id}/{action}")
     def step(case_id: int, action: str, step: Step):
         desk.step(case_id, action, step)
+        return desk.state()
+
+    @app.post("/api/screenshot")
+    async def screenshot(request: Request):
+        picture = b""
+        async for part in request.stream():
+            picture += part
+            if len(picture) > MAX_PICTURE:
+                raise ValueError("This picture is too big. The limit is 5 MB.")
+        kind = next((kind for start, kind in PICTURES.items() if picture.startswith(start)), None)
+        if kind is None:
+            raise ValueError("Please choose a PNG or JPG picture.")
+        return {"text": without_secrets(await run_in_threadpool(desk.client.read_screenshot, picture, kind))}
+
+    @app.post("/api/speak/{case_id}")
+    def speak(case_id: int):
+        return Response(desk.speak(case_id), media_type="audio/wav")
+
+    @app.post("/api/language")
+    def language(new: Language):
+        desk.store.set_setting("language", new.language)
         return desk.state()
 
     @app.post("/api/skip")

@@ -7,7 +7,8 @@ Read `docs/DESIGN.md` at the start of a session: it is the approved design. `doc
 - Design approved 25 Dec 2026. Day 1 done 25 Dec 2026: privacy filter, credit limiter, promise finder, first 10 evals. The packages listed in the design are approved, inside `.venv` only.
 - Day 2 done 26 Dec 2026: planner (`app/planner.py`), reply reader (Prism), case history, 40 promise and 30 reply evals. Scores per run are in `evals/results/`.
 - Day 3 done 26 Dec 2026: case agent, fact check, orchestrator, pretend company, web page with "skip days" (`python -m app.main --demo --fresh`).
-- Next step: Day 4 in `docs/DESIGN.md` (trial cases, screenshots, voice summary, "what left my laptop" page).
+- Day 4 done 27 Dec 2026: free trials (`app/trials.py`), screenshots, updates in the user's chosen language with voice, "what left my laptop" page.
+- Next step: Day 5 in `docs/DESIGN.md` (MCP server, `run-evals` skill, README, demo video, submission).
 - A discussion is not permission to build. Build only after a clear go-ahead. Judge answers live in `private/`, which is never uploaded.
 
 ## How to work with me

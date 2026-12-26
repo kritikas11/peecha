@@ -1,0 +1,37 @@
+[
+  {
+    "names": ["chatgpt", "openai"],
+    "service": "ChatGPT",
+    "steps": [
+      "Bought on the website: sign in at chatgpt.com, open the account menu, then Settings, then Billing. Under \"Cancel plan\", choose Cancel.",
+      "Bought on an iPhone: Settings, your name, Subscriptions, ChatGPT, Cancel Subscription.",
+      "Bought on Android: Play Store, Subscriptions, ChatGPT, Cancel subscription."
+    ],
+    "note": "Cancel at least 24 hours before the billing date. Deleting the app does not cancel it.",
+    "source": "https://help.openai.com/en/articles/7232927-how-do-i-cancel-my-chatgpt-subscription",
+    "checked": "2026-12-27"
+  },
+  {
+    "names": ["gemini", "google one", "google ai"],
+    "service": "Google Gemini",
+    "steps": [
+      "Open gemini.google.com and go to Settings, at the bottom.",
+      "Choose Manage subscription. It opens your Google One settings.",
+      "Choose Cancel membership, then Cancel."
+    ],
+    "note": "",
+    "source": "https://support.google.com/gemini/answer/14517446",
+    "checked": "2026-12-27"
+  },
+  {
+    "names": ["netflix"],
+    "service": "Netflix",
+    "steps": [
+      "Open netflix.com/cancelplan and sign in.",
+      "Choose Cancel, then Finish Cancellation."
+    ],
+    "note": "Netflix sends a confirmation email. Save it here. Deleting the app does not cancel it.",
+    "source": "https://help.netflix.com/en/node/407",
+    "checked": "2026-12-27"
+  }
+]

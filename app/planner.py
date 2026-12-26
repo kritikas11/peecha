@@ -45,11 +45,13 @@ class NotAllowed(Exception):
 
 
 def _require(case: Case, *states: str) -> None:
-    if case.state not in states:
+    if case.kind != "refund" or case.state not in states:
         raise NotAllowed(f"Case {case.id} is '{case.state}', so this step is not possible.")
 
 
 def _require_open(case: Case) -> None:
+    if case.kind != "refund":
+        raise NotAllowed("This is a free trial, not a refund.")
     if case.state in FINISHED:
         raise NotAllowed(f"Case {case.id} is already {case.state}.")
 
@@ -155,6 +157,8 @@ def run_day(store: CaseStore, today: date) -> list[Case]:
     """Check every case. Returns the ones that changed."""
     changed = []
     for case in store.all():
+        if case.kind != "refund":
+            continue
         updated, note = new_day(case, today)
         if updated != case:
             store.save(updated, today, updated.state, note)
