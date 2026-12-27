@@ -20,6 +20,8 @@ Approved 25 Dec 2026. Changed 26 Dec 2026, see the next section.
 - **No proof, no claim of proof.** Prism checks a cancellation message before it is saved. A charge from before the cancellation is not called wrong.
 - **Cancel steps** are only for ChatGPT, Gemini and Netflix, read on their help pages on 27 Dec 2026. NPCI's UPI autopay page could not be read, so there are no UPI steps.
 - **Not built:** voice input and the bank statement matcher.
+- **MCP server dropped (27 Dec).** It would let an assistant such as Claude read the cases, so case details would go to a second AI company. The page already shows what is late. An opt-in with a clear warning was considered; it adds little and weakens the privacy promise. If users ask for it: off by default, read-only, and no message text.
+- **`run-evals` skill dropped (27 Dec).** It was only a shortcut for Claude Code. The evals run with plain commands.
 - **The demo has its own case list**, separate from real cases, with one shared credit limit.
 
 ## Context
@@ -158,8 +160,7 @@ You write or check the expected answers. Results are saved per run, to show the 
 
 ## Where the other skills appear
 - **Agent:** Case agent. **Orchestration:** Planner. **Memory:** case history. **Human approval:** before sending.
-- **MCP:** our own server with `list_cases` and `get_case`, so Claude can answer "which refunds are late?"
-- **Skill:** `run-evals` runs the tests and compares them with the last run.
+- **MCP and skills:** left out. See the decisions of 27 Dec at the top.
 
 ## Files
 ```
@@ -172,10 +173,9 @@ app/local_matcher.py    statement check, no network
 app/rules/*.json        rules with official links
 app/main.py, app/web/   FastAPI server and one web page
 simulator/company.py    six company personalities
-mcp_server/server.py    list_cases, get_case
 evals/, tests/          cases, runner, unit tests
 ```
-Needs your OK to install: `sarvamai`, `fastapi`, `uvicorn`, `python-multipart`, `pytest`, `mcp`.
+Needs your OK to install: `sarvamai`, `fastapi`, `uvicorn`, `python-multipart`, `pytest`.
 
 ## Plan by day
 | Day | We build | Done when |
@@ -184,9 +184,9 @@ Needs your OK to install: `sarvamai`, `fastapi`, `uvicorn`, `python-multipart`, 
 | Dec 26 | Cases, planner, reply reader, first 40 + 30 test cases | "We are looking into it" is labelled a dodge |
 | Dec 27 | Case agent, fact check, simulated company, web page, "skip days" button | The IRCTC story runs from start to finish |
 | Dec 28 | **Trial cases**, screenshots, voice summary, "what left my laptop" page, all evals | Pass marks met, or gaps written down |
-| Dec 29 | MCP, skill, README, video, submission | Submitted by evening |
+| Dec 29 | README, video, submission | Submitted by evening |
 
-**If we run late, cut in this order:** statement matcher, skill, voice input, trial cases, MCP server. Refunds must work fully before trials start. Never cut the privacy filter, your approval or the evals.
+**If we run late, cut in this order:** statement matcher, voice input, trial cases. Refunds must work fully before trials start. Never cut the privacy filter, your approval or the evals.
 
 **Not in this version:** reading your inbox automatically, sending by itself, phone calls, bank connections, legal advice.
 
@@ -198,5 +198,4 @@ Needs your OK to install: `sarvamai`, `fastapi`, `uvicorn`, `python-multipart`, 
 5. Trial story: "free until 5 Jan, then INR 499". Skip to 2 Jan, choose cancel, add proof, then paste a charge message. A refund case opens with the proof attached.
 6. Paste a message with a fake account number and OTP. Neither appears on the "what left my laptop" page.
 7. Set the credit limit to 1. The app stops cleanly and says why.
-8. In Claude Code, ask "which refunds are late?" The MCP tool answers.
-9. Search the repo for the API key before every push. Nothing may be found.
+8. Search the repo for the API key before every push. Nothing may be found.

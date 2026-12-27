@@ -6,7 +6,7 @@ You do not come to Peecha to complain. You give it the company's message once, o
 
 Built for the Sarvam Year-End Hackathon, Track 5: Stop Procrastinating.
 
-> **Status, 27 Dec 2026: work in progress.** Refunds and free trials both work on the web page from start to finish, with screenshots and spoken updates. The MCP server comes next. See [What works today](#what-works-today).
+> **Status, 27 Dec 2026: it works.** Refunds and free trials both run from start to finish on the web page, with screenshots and spoken updates. The demo video comes next. See [What works today](#what-works-today).
 
 ## The problem
 
@@ -38,7 +38,6 @@ A company says "refund in 3-4 days" and then goes quiet. Remembering the date, c
 | Screenshots: a picture becomes text that you check first | Working |
 | Updates in English, Hindi or Hinglish, as text and speech | Working |
 | "What left my laptop": every request sent to Sarvam | Working |
-| MCP server, to ask an assistant "which refunds are late?" | Planned |
 
 ## Languages
 
@@ -80,10 +79,17 @@ message --> privacy filter --> promise finder --> you confirm --> case saved
 - **Every quote is checked.** If the model's quote is not in the original message, the promise is dropped.
 - **A company saying "paid" never closes a case.** Only you can say the money arrived.
 
+**Left out on purpose**
+
+- **Sending by itself.** A message in your name needs your tap.
+- **Reading your bank account.** You say whether the money arrived.
+- **An MCP server**, which would let an outside AI assistant read your cases. The page already shows what is late, and case details would go to another AI company.
+
 ## Privacy
 
 - Phone numbers, emails, UPI IDs, and account, card and order numbers become labels such as `[ORDER_1]` before text is sent. The real values stay on the laptop.
 - OTPs, PINs and passwords that the filter recognises are deleted.
+- Cases are stored on your laptop. Sarvam is the only AI company Peecha sends anything to.
 - All Sarvam calls go through one file, which accepts only filtered text and logs what was sent.
 - **Known limit:** names are hidden only after a greeting ("Dear Asha") or when you list them with `--hide`. Use `--preview` to see what would be sent.
 - **Screenshots are different:** details in a picture cannot be hidden first, and Sarvam may keep the file for up to 45 days (its docs say 45 days in one place and 8 in another). The page says so before every upload.
@@ -187,6 +193,6 @@ docs/DESIGN.md          the full design
 
 ## The vision
 
-Refunds are the first case of a wider problem: **money with a date attached**. The next is free trials that quietly turn into payments. Peecha would remind you before the date, and if you are charged after cancelling, open a refund case with your proof attached.
+Refunds and free trials are two cases of a wider problem: **money with a date attached**. Security deposits, promised cashback and insurance claims look similar: someone gives you a date, and remembering it becomes your job. The same engine could watch those too. None of them is built yet.
 
 Some things will not change: Peecha will not contact a company without your approval, and will not ask for a bank login, card number, PIN or OTP.
