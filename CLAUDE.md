@@ -9,7 +9,7 @@ Read `docs/DESIGN.md` at the start of a session: it is the approved design. `doc
 - Day 3 done 26 Dec 2026: case agent, fact check, orchestrator, pretend company, web page with "skip days" (`python -m app.main --demo --fresh`).
 - Day 4 done 27 Dec 2026: free trials (`app/trials.py`), screenshots, updates in the user's chosen language with voice, "what left my laptop" page.
 - Day 5, 29 Dec 2026: demo video made and linked in the README. Its source is in `private/video/`.
-- Next step: submit the hackathon form.
+- Submitted to the hackathon on 29 Dec 2026, Track 5. Not deployed; the live link given is the demo video.
 - Dropped 27 Dec 2026: the MCP server and the `run-evals` skill. Do not propose them again for this version; the reason is in `docs/DESIGN.md`.
 - A discussion is not permission to build. Build only after a clear go-ahead. Judge answers live in `private/`, which is never uploaded.
 
