@@ -6,7 +6,9 @@ You do not come to Peecha to complain. You give it the company's message once, o
 
 Built for the Sarvam Year-End Hackathon, Track 5: Stop Procrastinating.
 
-> **Status, 28 Dec 2026: it works.** Refunds and free trials both run from start to finish on the web page, with screenshots and spoken updates. All 319 unit tests passed again today. The demo video comes next. See [What works today](#what-works-today).
+**[Watch the demo video](https://youtu.be/TvgbTkgv6jI)** (3 minutes). The companies, dates and messages in it are pretend, its AI answers were saved from earlier runs, and the voiceover is Sarvam Bulbul.
+
+> **Status, 29 Dec 2026: it works.** Refunds and free trials both run from start to finish on the web page, with screenshots and spoken updates. All 319 unit tests passed again today. See [What works today](#what-works-today).
 
 ## The problem
 

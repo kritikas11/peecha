@@ -8,7 +8,8 @@ Read `docs/DESIGN.md` at the start of a session: it is the approved design. `doc
 - Day 2 done 26 Dec 2026: planner (`app/planner.py`), reply reader (Prism), case history, 40 promise and 30 reply evals. Scores per run are in `evals/results/`.
 - Day 3 done 26 Dec 2026: case agent, fact check, orchestrator, pretend company, web page with "skip days" (`python -m app.main --demo --fresh`).
 - Day 4 done 27 Dec 2026: free trials (`app/trials.py`), screenshots, updates in the user's chosen language with voice, "what left my laptop" page.
-- Next step: Day 5 in `docs/DESIGN.md` (demo video, submission). The script is in `private/demo-script.md`.
+- Day 5, 29 Dec 2026: demo video made and linked in the README. Its source is in `private/video/`.
+- Next step: submit the hackathon form.
 - Dropped 27 Dec 2026: the MCP server and the `run-evals` skill. Do not propose them again for this version; the reason is in `docs/DESIGN.md`.
 - A discussion is not permission to build. Build only after a clear go-ahead. Judge answers live in `private/`, which is never uploaded.
 
